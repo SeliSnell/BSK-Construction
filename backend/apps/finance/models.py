@@ -2,6 +2,8 @@ import uuid
 from decimal import Decimal
 
 from django.conf import settings
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
 from django.core.validators import MinValueValidator
 from django.db import models
 
@@ -27,6 +29,9 @@ class BudgetCategory(models.Model):
 class ProjectBudget(models.Model):
     class Status(models.TextChoices):
         DRAFT = "draft", "Draft"
+        SUBMITTED = "submitted", "Submitted"
+        RETURNED = "returned", "Returned for revision"
+        REJECTED = "rejected", "Rejected"
         APPROVED = "approved", "Approved"
         CLOSED = "closed", "Closed"
 
@@ -64,12 +69,19 @@ class BudgetLine(models.Model):
 
 
 class BudgetRevision(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        RETURNED = "returned", "Returned for revision"
+        CANCELLED = "cancelled", "Cancelled"
+
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     budget = models.ForeignKey(ProjectBudget, on_delete=models.CASCADE, related_name="revisions")
     previous_amount = models.DecimalField(max_digits=15, decimal_places=2)
     revised_amount = models.DecimalField(max_digits=15, decimal_places=2, validators=[MinValueValidator(0)])
     reason = models.TextField()
-    status = models.CharField(max_length=16, choices=(("pending", "Pending"), ("approved", "Approved"), ("rejected", "Rejected")), default="pending")
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="budget_revisions_requested")
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="budget_revisions_decided")
     decision_note = models.TextField(blank=True)
@@ -86,6 +98,7 @@ class Expense(models.Model):
         SUBMITTED = "submitted", "Submitted"
         APPROVED = "approved", "Approved"
         REJECTED = "rejected", "Rejected"
+        RETURNED = "returned", "Returned for revision"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="expenses")
@@ -111,6 +124,7 @@ class PaymentRequest(models.Model):
         SUBMITTED = "submitted", "Submitted"
         APPROVED = "approved", "Approved"
         REJECTED = "rejected", "Rejected"
+        RETURNED = "returned", "Returned for revision"
         PAID = "paid", "Paid"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -165,7 +179,7 @@ class ApprovalDefinition(models.Model):
     minimum_amount = models.DecimalField(max_digits=15, decimal_places=2, default=0, validators=[MinValueValidator(0)])
     maximum_amount = models.DecimalField(max_digits=15, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
     approver_permission = models.CharField(max_length=50, default="payments-approve")
-    approval_level = models.PositiveSmallIntegerField(default=1)
+    approval_level = models.PositiveSmallIntegerField(default=1, validators=[MinValueValidator(1)])
     is_active = models.BooleanField(default=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="approval_definitions_created")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -174,4 +188,84 @@ class ApprovalDefinition(models.Model):
     class Meta:
         ordering = ("record_type", "minimum_amount", "approval_level")
         constraints = [models.UniqueConstraint(fields=("organization", "record_type", "name"), name="unique_approval_definition_name"), models.CheckConstraint(condition=models.Q(maximum_amount__isnull=True) | models.Q(maximum_amount__gte=models.F("minimum_amount")), name="approval_amount_range_valid")]
+
+
+class ApprovalRequest(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        UNDER_REVIEW = "under_review", "Under review"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        RETURNED = "returned", "Returned for revision"
+        CANCELLED = "cancelled", "Cancelled"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    organization = models.ForeignKey("organizations.Organization", on_delete=models.CASCADE, related_name="approval_requests")
+    project = models.ForeignKey("projects.Project", on_delete=models.CASCADE, related_name="approval_requests")
+    content_type = models.ForeignKey(ContentType, on_delete=models.PROTECT)
+    object_id = models.UUIDField()
+    source_record = GenericForeignKey("content_type", "object_id")
+    record_type = models.CharField(max_length=24, choices=ApprovalDefinition.RecordType.choices)
+    amount = models.DecimalField(max_digits=15, decimal_places=2, validators=[MinValueValidator(0)])
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    current_level = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="approval_requests_created")
+    cancelled_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="approval_requests_cancelled")
+    cancellation_note = models.TextField(blank=True)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("-submitted_at",)
+        constraints = [
+            models.UniqueConstraint(
+                fields=("content_type", "object_id"),
+                condition=models.Q(status__in=("pending", "under_review")),
+                name="unique_active_approval_request_source",
+            ),
+            models.CheckConstraint(condition=models.Q(amount__gte=0), name="approval_request_amount_nonnegative"),
+        ]
+
+
+class ApprovalStep(models.Model):
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        RETURNED = "returned", "Returned"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    approval_request = models.ForeignKey(ApprovalRequest, on_delete=models.CASCADE, related_name="steps")
+    definition = models.ForeignKey(ApprovalDefinition, on_delete=models.SET_NULL, null=True, blank=True, related_name="approval_steps")
+    definition_name = models.CharField(max_length=150)
+    approval_level = models.PositiveSmallIntegerField(validators=[MinValueValidator(1)])
+    approver_permission = models.CharField(max_length=50)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("approval_level", "created_at")
+        constraints = [
+            models.UniqueConstraint(fields=("approval_request", "definition"), name="unique_approval_step_definition"),
+        ]
+
+
+class ApprovalDecision(models.Model):
+    class Decision(models.TextChoices):
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        RETURNED = "returned", "Returned for revision"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    step = models.OneToOneField(ApprovalStep, on_delete=models.PROTECT, related_name="decision")
+    decision = models.CharField(max_length=16, choices=Decision.choices)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="approval_decisions")
+    comment = models.TextField(blank=True)
+    decided_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ("-decided_at",)
 

@@ -1,9 +1,12 @@
 from rest_framework import serializers
 
 from apps.accounts.models import AccessPermission
+from apps.audit.models import AuditLog
 from apps.projects.models import Project
+from .approval_workflow import user_can_decide
 from .models import (ApprovalDefinition, BudgetCategory, BudgetLine, BudgetRevision,
-                     ContractorPayment, Expense, PaymentRequest, ProjectBudget)
+                     ApprovalDecision, ApprovalRequest, ApprovalStep, ContractorPayment,
+                     Expense, PaymentRequest, ProjectBudget)
 
 
 class BudgetCategorySerializer(serializers.ModelSerializer):
@@ -124,3 +127,143 @@ class ApprovalDefinitionSerializer(serializers.ModelSerializer):
         if not AccessPermission.objects.filter(code=value).exists():
             raise serializers.ValidationError("Select an existing permission code for approvers.")
         return value
+
+
+class ApprovalDecisionSerializer(serializers.ModelSerializer):
+    approval_request = serializers.UUIDField(source="step.approval_request_id", read_only=True)
+    approval_level = serializers.IntegerField(source="step.approval_level", read_only=True)
+    definition_name = serializers.CharField(source="step.definition_name", read_only=True)
+    reviewer_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ApprovalDecision
+        fields = (
+            "id", "approval_request", "approval_level", "definition_name",
+            "decision", "reviewer", "reviewer_name", "comment", "decided_at",
+        )
+        read_only_fields = fields
+
+    def get_reviewer_name(self, obj):
+        return obj.reviewer.get_full_name() if obj.reviewer else ""
+
+
+class ApprovalStepSerializer(serializers.ModelSerializer):
+    decision = ApprovalDecisionSerializer(read_only=True)
+
+    class Meta:
+        model = ApprovalStep
+        fields = (
+            "id", "definition_name", "approval_level", "approver_permission",
+            "status", "created_at", "decision",
+        )
+        read_only_fields = fields
+
+
+class ApprovalRequestSerializer(serializers.ModelSerializer):
+    project_name = serializers.CharField(source="project.name", read_only=True)
+    source_label = serializers.SerializerMethodField()
+    steps = ApprovalStepSerializer(many=True, read_only=True)
+    requester_name = serializers.SerializerMethodField()
+    can_decide = serializers.SerializerMethodField()
+    can_cancel = serializers.SerializerMethodField()
+
+    class Meta:
+        model = ApprovalRequest
+        fields = (
+            "id", "organization", "project", "project_name", "record_type",
+            "object_id", "source_label", "amount", "status", "current_level",
+            "requested_by", "requester_name", "cancelled_by", "cancellation_note",
+            "submitted_at", "completed_at", "cancelled_at",
+            "steps", "can_decide", "can_cancel",
+        )
+        read_only_fields = fields
+
+    def get_source_label(self, obj):
+        source = obj.source_record
+        if source is None:
+            return ""
+        if isinstance(source, ProjectBudget):
+            return f"Project budget for {source.project.name}"
+        if isinstance(source, BudgetRevision):
+            return source.reason
+        if isinstance(source, Expense):
+            return source.description
+        if isinstance(source, PaymentRequest):
+            return f"{source.payee_name}: {source.description}"
+        return str(source)
+
+    def get_requester_name(self, obj):
+        return obj.requested_by.get_full_name() if obj.requested_by else ""
+
+    def get_can_decide(self, obj):
+        request = self.context.get("request")
+        return bool(
+            request
+            and request.user.is_authenticated
+            and user_can_decide(request.user, obj)
+        )
+
+    def get_can_cancel(self, obj):
+        request = self.context.get("request")
+        if not request or not request.user.is_authenticated:
+            return False
+        if obj.status not in (ApprovalRequest.Status.PENDING, ApprovalRequest.Status.UNDER_REVIEW):
+            return False
+        steps = list(obj.steps.all())
+        has_decision = any(getattr(step, "decision", None) is not None for step in steps)
+        return bool(
+            steps
+            and not has_decision
+            and (request.user.is_superuser or obj.requested_by_id == request.user.pk)
+        )
+
+
+class ApprovalDecisionInputSerializer(serializers.Serializer):
+    comment = serializers.CharField(required=False, allow_blank=True, default="")
+
+
+class ProjectFinancialSummarySerializer(serializers.Serializer):
+    project_id = serializers.UUIDField()
+    project_code = serializers.CharField()
+    project_name = serializers.CharField()
+    currency = serializers.CharField()
+    original_approved_budget = serializers.DecimalField(max_digits=20, decimal_places=2)
+    approved_revision_count = serializers.IntegerField()
+    approved_revision_adjustment = serializers.DecimalField(max_digits=20, decimal_places=2)
+    current_approved_budget = serializers.DecimalField(max_digits=20, decimal_places=2)
+    approved_expenses = serializers.DecimalField(max_digits=20, decimal_places=2)
+    contractor_payments_recorded = serializers.DecimalField(max_digits=20, decimal_places=2)
+    total_recorded_expenditure = serializers.DecimalField(max_digits=20, decimal_places=2)
+    pending_payment_request_count = serializers.IntegerField()
+    pending_payment_request_amount = serializers.DecimalField(max_digits=20, decimal_places=2)
+    approved_unpaid_payment_request_count = serializers.IntegerField()
+    approved_unpaid_payment_request_amount = serializers.DecimalField(max_digits=20, decimal_places=2)
+    remaining_budget = serializers.DecimalField(max_digits=20, decimal_places=2)
+    budget_utilization_percentage = serializers.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        allow_null=True,
+    )
+
+
+class FinancialAuditEventSerializer(serializers.ModelSerializer):
+    actor = serializers.SerializerMethodField()
+
+    class Meta:
+        model = AuditLog
+        fields = (
+            "id",
+            "created_at",
+            "actor",
+            "action",
+            "entity_type",
+            "entity_id",
+            "organization_id",
+            "project_id",
+            "summary",
+            "metadata",
+        )
+        read_only_fields = fields
+
+    def get_actor(self, obj):
+        return obj.actor_identifier or None

@@ -333,6 +333,7 @@ The initial supplier and material catalogues are organization-scoped. A material
 - Approval requests reference a source record and retain decision history.
 - Documents may be associated with projects, work packages, tasks, contractors, procurement records, or finance records.
 - Audit logs record important create, update, status, permission, and approval actions.
+- Financial summaries count approved expenses and recorded contractor payments as recorded expenditure. Approved-but-unpaid payment requests reserve budget separately; utilization and remaining budget include approved expenses plus approved or paid payment requests against the current approved budget.
 
 `AuditLog` is an append-only event record containing the actor, action, entity type and ID, organization/project scope, timestamp, summary, and safe metadata. Existing organization, department, role, permission, and assignment admin changes are recorded with changed field names only, not field values. Future domain services must explicitly record status and approval actions through the shared audit helper; credentials and full request payloads must not be stored. Audit viewing is read-only and filtered by active `audit-view` grants at organization or matching project scope; superusers may view all events.
 

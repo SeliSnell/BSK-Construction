@@ -14,9 +14,20 @@ from apps.finance.models import (
     Expense,
     ProjectBudget,
 )
-from apps.inventory.models import Material, StockBalance, StockLocation
+from apps.inventory.models import Material, MaterialAllocation, StockBalance, StockLocation
+from apps.inventory.services import consume_material_allocation, create_material_allocation
 from apps.organizations.models import Department, Organization
-from apps.procurement.models import Supplier
+from apps.procurement.models import (
+    Delivery,
+    GoodsReceivedLine,
+    MaterialRequest,
+    MaterialRequestLine,
+    PurchaseOrder,
+    PurchaseOrderLine,
+    PurchaseRequest,
+    PurchaseRequestLine,
+    Supplier,
+)
 from apps.projects.models import (
     Contractor,
     Development,
@@ -32,6 +43,7 @@ from apps.projects.models import (
 )
 from apps.site_operations.models import (
     AttendanceRecord,
+    MaterialConsumption,
     SiteReport,
     SiteReportActivity,
     WorkforceDeployment,
@@ -303,6 +315,10 @@ class Command(BaseCommand):
                 },
             )
 
+        ApprovalDefinition.objects.filter(
+            organization=organization,
+            name__startswith="Demo ",
+        ).update(is_active=False)
         for index, project in enumerate(projects.values(), start=1):
             budget_category, _ = BudgetCategory.objects.update_or_create(
                 organization=organization,
@@ -333,19 +349,25 @@ class Command(BaseCommand):
                     "reviewed_by": users["project-manager"],
                 },
             )
-            ApprovalDefinition.objects.update_or_create(
-                organization=organization,
-                record_type="expense",
-                name=f"Demo expense approval {index}",
-                defaults={
-                    "minimum_amount": Decimal("0"),
-                    "maximum_amount": None,
-                    "approver_permission": "payments-approve",
-                    "approval_level": 1,
-                    "is_active": True,
-                    "created_by": users["finance-officer"],
-                },
-            )
+            for record_type, permission_code in (
+                ("budget", "budgets-approve"),
+                ("budget_revision", "budgets-approve"),
+                ("expense", "payments-approve"),
+                ("payment_request", "payments-approve"),
+            ):
+                ApprovalDefinition.objects.update_or_create(
+                    organization=organization,
+                    record_type=record_type,
+                    name=f"Demo {record_type.replace('_', ' ')} approval",
+                    defaults={
+                        "minimum_amount": Decimal("0"),
+                        "maximum_amount": None,
+                        "approver_permission": permission_code,
+                        "approval_level": 1,
+                        "is_active": True,
+                        "created_by": users["finance-officer"],
+                    },
+                )
 
         supplier, _ = Supplier.objects.update_or_create(
             organization=organization,
@@ -363,6 +385,7 @@ class Command(BaseCommand):
             code="DEMO-WH-001",
             defaults={"name": "Demo Central Warehouse", "location_type": "warehouse", "address": "Synthetic warehouse location", "is_active": True},
         )
+        materials_by_code = {}
         for code, name, unit, category, quantity, cost in (
             ("DEMO-CEM", "Demo Cement", "bag", "Concrete", 420, Decimal("95.00")),
             ("DEMO-RBS", "Demo Reinforcement Bar", "length", "Steel", 260, Decimal("180.00")),
@@ -382,11 +405,214 @@ class Command(BaseCommand):
                     "status": "active",
                 },
             )
-            StockBalance.objects.update_or_create(
+            materials_by_code[code] = material
+            StockBalance.objects.get_or_create(
                 location=warehouse,
                 material=material,
                 defaults={"quantity_on_hand": Decimal(str(quantity))},
             )
+
+        project_locations = {}
+        for project_code, project in projects.items():
+            project_locations[project_code], _ = StockLocation.objects.update_or_create(
+                organization=organization,
+                code=f"{project_code}-SITE",
+                defaults={
+                    "project": project,
+                    "name": f"{project.name} Site Store",
+                    "location_type": StockLocation.LocationType.SITE,
+                    "address": "Synthetic project stock location.",
+                    "is_active": True,
+                },
+            )
+
+        road_project = projects["DEMO-RD-001"]
+        cement = materials_by_code["DEMO-CEM"]
+        reinforcement = materials_by_code["DEMO-RBS"]
+        engineer = users["site-engineer-supervisor"]
+        procurement_user = users["procurement-officer"]
+        executive = users["executive-management"]
+        workflow_time = timezone.now()
+
+        def ensure_material_request(purpose, material, quantity, status):
+            reviewed = status == MaterialRequest.Status.APPROVED
+            material_request, _ = MaterialRequest.objects.get_or_create(
+                project=road_project,
+                requested_by=engineer,
+                purpose=purpose,
+                defaults={
+                    "need_by": today + timedelta(days=7),
+                    "priority": MaterialRequest.Priority.HIGH,
+                    "status": status,
+                    "submitted_at": workflow_time,
+                    "reviewed_by": procurement_user if reviewed else None,
+                    "reviewed_at": workflow_time if reviewed else None,
+                    "reviewer_comment": "Approved for synthetic workflow demonstration." if reviewed else "",
+                },
+            )
+            request_line, _ = MaterialRequestLine.objects.get_or_create(
+                request=material_request,
+                material=material,
+                defaults={
+                    "material_name": material.name,
+                    "unit_of_measure": material.unit_of_measure,
+                    "quantity": quantity,
+                    "notes": "Synthetic site material requirement.",
+                },
+            )
+            return material_request, request_line
+
+        ensure_material_request(
+            "Synthetic road materials request awaiting procurement review.",
+            cement,
+            Decimal("45.000"),
+            MaterialRequest.Status.SUBMITTED,
+        )
+        purchase_review_request, purchase_review_line = ensure_material_request(
+            "Synthetic reinforcement request awaiting purchase approval.",
+            reinforcement,
+            Decimal("24.000"),
+            MaterialRequest.Status.APPROVED,
+        )
+        order_request, order_request_line = ensure_material_request(
+            "Synthetic cement request for order and stock traceability.",
+            cement,
+            Decimal("40.000"),
+            MaterialRequest.Status.APPROVED,
+        )
+
+        purchase_review, _ = PurchaseRequest.objects.get_or_create(
+            material_request=purchase_review_request,
+            defaults={
+                "created_by": engineer,
+                "status": PurchaseRequest.Status.SUBMITTED,
+                "notes": "Synthetic purchase request awaiting executive review.",
+                "submitted_at": workflow_time,
+            },
+        )
+        PurchaseRequestLine.objects.get_or_create(
+            material_request_line=purchase_review_line,
+            defaults={
+                "purchase_request": purchase_review,
+                "material": reinforcement,
+                "material_name": purchase_review_line.material_name,
+                "unit_of_measure": purchase_review_line.unit_of_measure,
+                "quantity": purchase_review_line.quantity,
+                "estimated_unit_cost": reinforcement.unit_cost,
+            },
+        )
+        approved_purchase, _ = PurchaseRequest.objects.get_or_create(
+            material_request=order_request,
+            defaults={
+                "created_by": engineer,
+                "status": PurchaseRequest.Status.APPROVED,
+                "notes": "Synthetic approved purchase request.",
+                "submitted_at": workflow_time,
+                "reviewed_by": executive,
+                "reviewed_at": workflow_time,
+                "reviewer_comment": "Approved for synthetic stock traceability.",
+            },
+        )
+        approved_purchase_line, _ = PurchaseRequestLine.objects.get_or_create(
+            material_request_line=order_request_line,
+            defaults={
+                "purchase_request": approved_purchase,
+                "material": cement,
+                "material_name": order_request_line.material_name,
+                "unit_of_measure": order_request_line.unit_of_measure,
+                "quantity": order_request_line.quantity,
+                "estimated_unit_cost": cement.unit_cost,
+            },
+        )
+        order, _ = PurchaseOrder.objects.get_or_create(
+            supplier=supplier,
+            order_number="DEMO-PO-001",
+            defaults={
+                "purchase_request": approved_purchase,
+                "order_date": today - timedelta(days=2),
+                "expected_delivery_date": today,
+                "status": PurchaseOrder.Status.ISSUED,
+                "notes": "Synthetic issued purchase order.",
+                "created_by": procurement_user,
+                "issued_at": workflow_time,
+            },
+        )
+        order_line, _ = PurchaseOrderLine.objects.get_or_create(
+            purchase_order=order,
+            purchase_request_line=approved_purchase_line,
+            defaults={
+                "material": cement,
+                "material_name": cement.name,
+                "unit_of_measure": cement.unit_of_measure,
+                "quantity": Decimal("30.000"),
+                "unit_price": cement.unit_cost,
+            },
+        )
+        delivery, _ = Delivery.objects.get_or_create(
+            purchase_order=order,
+            delivery_note_number="DEMO-DN-001",
+            defaults={
+                "delivery_date": today,
+                "status": Delivery.Status.DRAFT,
+                "notes": "Synthetic delivery awaiting goods receipt.",
+                "created_by": procurement_user,
+            },
+        )
+        GoodsReceivedLine.objects.get_or_create(
+            delivery=delivery,
+            purchase_order_line=order_line,
+            defaults={
+                "material": cement,
+                "material_name": cement.name,
+                "unit_of_measure": cement.unit_of_measure,
+                "accepted_quantity": Decimal("28.000"),
+                "rejected_quantity": Decimal("2.000"),
+                "notes": "Synthetic receipt quantities.",
+            },
+        )
+
+        allocation_notes = "Synthetic roadworks allocation for visualization."
+        allocation = MaterialAllocation.objects.filter(
+            project=road_project,
+            material=cement,
+            notes=allocation_notes,
+        ).first()
+        if allocation is None:
+            allocation = create_material_allocation(
+                project=road_project,
+                material=cement,
+                source_location=warehouse,
+                destination_location=project_locations["DEMO-RD-001"],
+                purchase_request_line=approved_purchase_line,
+                quantity=Decimal("20.000"),
+                actor=procurement_user,
+                notes=allocation_notes,
+            )
+
+        consumption_date = today - timedelta(days=1)
+        consumption_notes = "Synthetic cement consumption for road foundation work."
+        consumption, created = MaterialConsumption.objects.get_or_create(
+            allocation=allocation,
+            consumption_date=consumption_date,
+            notes=consumption_notes,
+            defaults={
+                "project": road_project,
+                "material_name": cement.name,
+                "material_identifier": cement.code,
+                "quantity": Decimal("5.000"),
+                "unit": cement.unit_of_measure,
+                "recorded_by": engineer,
+            },
+        )
+        if created:
+            consumption.stock_movement = consume_material_allocation(
+                allocation=allocation,
+                quantity=consumption.quantity,
+                actor=engineer,
+                reference=f"consumption:{consumption.pk}",
+                notes=consumption.notes,
+            )
+            consumption.save(update_fields=("stock_movement", "updated_at"))
 
         for index, project in enumerate(projects.values(), start=1):
             worker, _ = Worker.objects.update_or_create(

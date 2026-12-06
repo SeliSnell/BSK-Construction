@@ -56,26 +56,35 @@ export function ProcurementPage({ organizationId, organizationName, projects, pe
     try {
       const org = encodeURIComponent(organizationId)
       const empty = Promise.resolve([])
-      const [materialRows, supplierRows, requestRows, purchaseRows, orderRows, deliveryRows, locationRows] = await Promise.all([
+      const projectIds = projectScope.split(',').filter(Boolean)
+      const canViewInventory = permissions.has('inventory-view') || permissions.has('inventory-manage')
+      const locationRequests = canReceive
+        ? canViewInventory
+          ? [apiList<Location>(`/api/inventory/stock-locations/?organization=${org}&page_size=100`, signal)]
+          : projectIds.map((projectId) => apiList<Location>(`/api/inventory/stock-locations/?organization=${org}&project=${encodeURIComponent(projectId)}&page_size=100`, signal))
+        : [empty]
+      const [materialRows, supplierRows, requestRows, purchaseRows, orderRows, deliveryRows, locationPages] = await Promise.all([
         canRequest || permissions.has('inventory-view') ? apiList<Material>(`/api/inventory/materials/?organization=${org}&page_size=100`, signal) : empty,
         canViewProcurement || canManageSuppliers ? apiList<Supplier>(`/api/procurement/suppliers/?organization=${org}&page_size=100`, signal) : empty,
         canRequest || canViewProcurement ? apiList<MaterialRequest>('/api/procurement/material-requests/?page_size=100', signal) : empty,
         canSubmitPurchase || canReviewPurchase || canViewProcurement ? apiList<PurchaseRequest>('/api/procurement/purchase-requests/?page_size=100', signal) : empty,
         canSubmitPurchase || canReviewPurchase || canViewProcurement ? apiList<PurchaseOrder>('/api/procurement/purchase-orders/?page_size=100', signal) : empty,
         canReceive || canViewProcurement ? apiList<Delivery>('/api/procurement/deliveries/?page_size=100', signal) : empty,
-        canReceive || canViewProcurement ? apiList<Location>(`/api/inventory/stock-locations/?organization=${org}&page_size=100`, signal) : empty,
+        Promise.all(locationRequests),
       ])
-      const projectIds = new Set(projectScope.split(',').filter(Boolean))
-      const scopedRequests = unwrapList(requestRows as MaterialRequest[]).filter((item) => projectIds.has(item.project))
+      const allowedProjectIds = new Set(projectIds)
+      const scopedRequests = unwrapList(requestRows as MaterialRequest[]).filter((item) => allowedProjectIds.has(item.project))
       const requestIds = new Set(scopedRequests.map((item) => item.id))
       const scopedPurchaseRequests = unwrapList(purchaseRows as PurchaseRequest[]).filter((item) => requestIds.has(item.material_request))
       const purchaseIds = new Set(scopedPurchaseRequests.map((item) => item.id))
       const scopedOrders = unwrapList(orderRows as PurchaseOrder[]).filter((item) => purchaseIds.has(item.purchase_request))
       const orderIds = new Set(scopedOrders.map((item) => item.id))
+      const uniqueLocations = new Map<string, Location>()
+      locationPages.flatMap((page) => unwrapList(page as Location[])).forEach((location) => uniqueLocations.set(location.id, location))
       setMaterials(unwrapList(materialRows as Material[])); setSuppliers(unwrapList(supplierRows as Supplier[]))
       setRequests(scopedRequests); setPurchaseRequests(scopedPurchaseRequests); setOrders(scopedOrders)
       setDeliveries(unwrapList(deliveryRows as Delivery[]).filter((item) => orderIds.has(item.purchase_order)))
-      setLocations(unwrapList(locationRows as Location[]).filter((location) => location.is_active)); setError('')
+      setLocations([...uniqueLocations.values()].filter((location) => location.is_active)); setError('')
     } catch (cause) { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errorMessage(cause)) }
     finally { if (!signal?.aborted) setLoading(false) }
   }, [organizationId, projectScope, canRequest, canSubmitPurchase, canReviewPurchase, canReceive, canViewProcurement, canManageSuppliers, permissions])
@@ -140,7 +149,7 @@ export function ProcurementPage({ organizationId, organizationName, projects, pe
   const count = visible[tab].length
   const canCreate = tab === 'requests' ? canRequest : tab === 'purchases' ? canSubmitPurchase : tab === 'orders' ? canProcure : tab === 'deliveries' ? canReceive : tab === 'suppliers' ? canManageSuppliers : false
   return <div className="workspace-module">
-    <div className="page-heading"><div><span className="eyebrow">{organizationName}</span><h1>Procurement</h1><p>Follow material requests from the site through purchasing and goods receipt.</p></div>{canCreate && <button className="button-primary" onClick={() => setShowForm((open) => !open)} type="button">{showForm ? 'Close form' : tab === 'requests' ? 'New material request' : tab === 'purchases' ? 'Create purchase request' : 'Add supplier'}</button>}</div>
+    <div className="page-heading"><div><span className="eyebrow">{organizationName}</span><h1>Procurement</h1><p>Follow material requests from the site through purchasing and goods receipt.</p></div>{canCreate && <button className="button-primary" onClick={() => setShowForm((open) => !open)} type="button">{showForm ? 'Close form' : tab === 'requests' ? 'New material request' : tab === 'purchases' ? 'Create purchase request' : tab === 'orders' ? 'Create purchase order' : tab === 'deliveries' ? 'Record delivery' : 'Add supplier'}</button>}</div>
     {error && <div className="api-alert" role="alert">{error}<button onClick={() => void reload()} type="button">Retry</button></div>}{notice && <div className="api-notice" role="status">{notice}</div>}
     <div aria-label="Procurement sections" className="module-tabs" role="tablist">{([['requests', 'Material requests'], ['purchases', 'Purchase requests'], ['orders', 'Purchase orders'], ['deliveries', 'Deliveries'], ['suppliers', 'Suppliers']] as const).map(([id, label]) => <button aria-selected={tab === id} className={tab === id ? 'active' : ''} key={id} onClick={() => { setTab(id); setShowForm(false) }} role="tab" type="button">{label}</button>)}</div>
     {showForm && canCreate && <form className="panel api-form" onSubmit={submit}><div className="panel-heading"><div><span className="eyebrow">PROCUREMENT WORKFLOW</span><h2>{tab === 'requests' ? 'Request site materials' : tab === 'purchases' ? 'Create purchase request' : tab === 'orders' ? 'Create purchase order' : tab === 'deliveries' ? 'Record delivery' : 'Add supplier'}</h2></div></div><div className="api-form-grid">

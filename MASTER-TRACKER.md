@@ -7,9 +7,9 @@
 - **Delivery source of truth:** `implementation-plan.md`
 - **Tracker purpose:** Record phase status, decisions, blockers, and implementation evidence
 - **Overall status:** Frontend-First Integration In Progress
-- **Current phase:** P4 - Workforce and procurement frontend/backend integration
-- **Current task:** FI-05 / P4-12 Wire procurement, inventory, stock, allocation, and consumption UI
-- **Implementation started:** Yes
+- **Current phase:** P5 - Finance and approvals
+- **Current task:** FI-06 / P5-12 Verify finance workflow, GHS formatting, and financial-role restrictions
+- **Implementation started:** No
 
 ## 2. How to Use This Tracker
 
@@ -73,7 +73,7 @@ Implement one complete phase at a time, following the live API contract, role pe
 - [x] FI-02 Projects, hierarchy, workspaces, planning, tasks, milestones, and schedule
 - [~] FI-03 Site reports, field evidence, submissions, reviews, workforce, and observations
 - [x] FI-04 Workforce records, deployments, contractors, assignments, and progress claims
-- [~] FI-05 Procurement, inventory, catalogue, stock, delivery, allocation, and consumption
+- [x] FI-05 Procurement, inventory, catalogue, stock, delivery, allocation, and consumption
 - [~] FI-06 Budgets, revisions, expenses, payments, approval definitions, decisions, and financial audit
 - [ ] FI-07 Issues, risks, quality, corrective actions, documents, versions, and live reports
 - [ ] FI-08 Responsive role-by-role end-to-end verification, UI states, and release polish
@@ -86,9 +86,15 @@ Implement one complete phase at a time, following the live API contract, role pe
 
 **FI-04 evidence (2026-12-06):** Verified manager contractor and assignment lookups with project/organization-scoped requests after restarting the stale frontend dev server; all returned 200 and contracts loaded without permission errors. The contractor role saw only its assigned road-project contract and own editable draft, then completed create/submit, manager return with feedback, contractor correction/resubmission, and manager approval. At 390px, the workforce register, deployments, and attendance tabs loaded live records; the deployment and attendance forms each created a visible record with no horizontal overflow. Restored the P3-11 report to submitted as `demo.engineer`. All 81 focused contractor/workforce backend tests, Django checks, migration drift check, frontend lint, and production build pass; lint retains three pre-existing warnings in ProjectsWorkspacePage and PlanningPage.
 
-**FI-05 evidence:** Procurement, catalogue, material requests, purchase workflows, deliveries, stock, allocations, and consumption screens are live where already integrated. End-to-end role and traceability UI verification remains outstanding.
+**FI-05 evidence (2026-12-06):** Completed P4-12 and P4-13. The procurement UI traced a field material request through procurement/executive approvals, purchase order issue, and confirmed goods receipt. The approved purchase-request line appeared in the allocation form; procurement allocated 4.5 bags of cement to the road site store (201), and the engineer recorded 2.5 bags of consumption (201). The allocation row displayed its purchase-request reference and the remaining quantity updated to 2.0. At 390px, the inventory and site screens had no horizontal overflow. The contractor saw only the assigned road project, had no Procurement or Inventory navigation, and direct project-scoped GETs for material requests, allocations, and consumption each returned 403.
 
-**FI-06 evidence:** Finance navigation and live finance screens exist, while P5 approval requests/decisions, financial summaries/audit history, and complete workflow verification remain unfinished.
+**FI-06 evidence:** Finance navigation and live finance screens exist. P5-07 through P5-11 delivered approval APIs, financial summaries/audit APIs, permission and amount validation, editable finance workflows, an approval decision queue, and project financial summaries. Broader role and workflow verification remains for P5-12.
+
+**P5-07 evidence (2026-12-06):** Added configurable approval requests, ordered approval steps, reviewer decisions, and decision history for budgets, revisions, expenses, and payment requests. Approval routing snapshots matching active definitions, enforces reviewer permissions per level, fails closed when no rule matches, and retains audit events. Requesters can cancel before review; returned expenses can be revised and resubmitted. Updated the budget UI to submit drafts before approval. Ten focused finance API tests pass; Django checks, migration-drift checks, Pylance syntax checks, frontend lint/build, and migrations 0006-0007 pass.
+
+**P5-08 evidence (2026-12-06):** Added project-scoped `/api/finance/summaries/` and `/api/finance/audit-history/` endpoints. Summaries report approved budget and revision totals, recorded expenditure, pending and approved-unpaid payments, remaining budget, and utilization. Budget utilization reserves approved or paid payment requests without double-counting contractor payment records; finance audit history exposes only `finance.*` events within the caller's finance-view/manage scope. Eighteen focused finance and audit tests pass; Django checks and migration-drift checks pass. Summary and approval queue UI remains scheduled for P5-11.
+
+**P5-09 evidence (2026-12-06):** Added regression coverage for project-scoped finance-manager reads/writes, budget-approver read scope, payment submitter/approver separation, exact project-budget boundaries, and contract-value boundaries. Fixed list permissions so authorized finance managers and approvers can read scoped finance records, and prevented paid requests from being double-counted against contract value alongside recorded contractor payments. Twenty-two finance and audit tests pass; Django checks and migration-drift checks pass.
 
 **Synthetic demo-data evidence (2026-12-06):** Added repeatable `seed_demo` Django command. It creates a `BSK City Demo Workspace` organization and five demo accounts (`demo.executive`, `demo.manager`, `demo.engineer`, `demo.procurement`, and `demo.finance`) using the local-only default password `Demo-Access-2026`. Seeded records include two developments, three phases, four project categories, four projects, work packages, tasks, milestones, site reports, workforce/contractor records, suppliers, catalogue materials, stock balances, budgets, expenses, and approval definitions. The frontend shows a synthetic-data banner for this organization. Verified by repeated command execution and live demo-manager API access; 4 projects are visible in the demo organization.
 
@@ -265,8 +271,8 @@ Implement one complete phase at a time, following the live API contract, role pe
 - [x] P4-09 Implement project allocation and consumption
 - [x] P4-10 Test procurement traceability and contractor restrictions
 - [x] P4-11 Wire workforce, contractors, and progress-claim UI
-- [~] P4-12 Wire procurement, inventory, stock, allocation, and consumption UI
-- [ ] P4-13 Verify end-to-end resource traceability and contractor restrictions in UI
+- [x] P4-12 Wire procurement, inventory, stock, allocation, and consumption UI
+- [x] P4-13 Verify end-to-end resource traceability and contractor restrictions in UI
 
 **P4-01 evidence:** Added a new `workforce` Django app with the `Worker` model (organization-scoped, optional department, employee ID with per-org uniqueness, employment type, status, contact details, audit events). Added `workforce-view`/`workforce-manage` permission-scoped CRUD APIs at `GET/POST /api/workforce/workers/` and `GET/PUT/PATCH/DELETE /api/workforce/workers/{id}/`, with queryset scoping by org assignment, search/filter support (name, employee ID, job title, status, employment type, is_active), and cross-org isolation. Extended `WorkforceDeployment` with an optional `worker` FK so site records can reference workers who do not have system logins, with a `CheckConstraint` enforcing that at least one of `user` or `worker` is set. Migrations `workforce.0001_initial` and `site_operations.0007_workforcedeployment_worker` are applied. Django checks pass, migration drift is clean, and all 123 backend tests pass (24 new workforce tests).
 
@@ -288,6 +294,10 @@ Implement one complete phase at a time, following the live API contract, role pe
 
 **P4-10 evidence:** Added an end-to-end API test tracing one material from request and approvals through purchase request, order, partial goods receipt, project allocation, and stock-linked field consumption. Added contractor access tests proving a contractor sees only contracts within the assigned project and cannot access procurement, inventory, allocation, or consumption APIs. The traceability test exposed and fixed allocation purchase-request-line persistence; material name/unit inputs are now optional because they are snapshotted from the allocation. The focused procurement, inventory, site, and contractor suites pass (75 tests); Django system checks are clean. The full backend suite was not run for this task.
 
+**P4-12 evidence (2026-12-06):** Connected procurement records, inventory allocations, and field material consumption to live APIs; added synthetic requests, purchase workflows, locations, stock, allocations, and consumption for visualization. In the 390px browser, manager procurement tabs rendered seeded requests, orders, deliveries, and supplier records; the procurement role created an allocation (API 201), and the engineer loaded project-scoped allocations (API 200) and recorded consumption with the allocation balance reflected in the UI. Procurement and Site Operations had no horizontal overflow. The seeded P3-11 report was restored to submitted. Focused inventory/traceability tests (9), Django checks, migration-drift check, frontend build, and lint passed; lint retains three existing warnings in ProjectsWorkspacePage and PlanningPage. Full UI traceability and contractor restrictions are documented under P4-13 below.
+
+**P4-13 evidence (2026-12-06):** Verified the browser workflow from the engineer's 4.5-bag cement request through procurement and executive approval, purchase-order issue, and confirmed receipt. The inventory form offered the approved request line and created a linked 4.5-bag allocation to the road site store (201); the engineer recorded 2.5 bags of consumption (201), leaving 2.0 on the allocation. At 390px, the allocation and consumption screens had no horizontal overflow. The contractor saw only the assigned road project; Procurement and Inventory navigation were absent, and direct project-scoped reads for material requests, allocations, and consumption each returned 403.
+
 **Status:** Complete
 
 **Exit evidence:** Material-request-to-consumption traceability validated end to end, receipts and movements update stock balances through the ledger, contractor access is project-restricted, and procurement request reviews enforce separate submit/review permissions.
@@ -300,11 +310,11 @@ Implement one complete phase at a time, following the live API contract, role pe
 - [x] P5-04 Implement payment requests
 - [x] P5-05 Implement contractor payments
 - [x] P5-06 Implement configurable approval definitions
-- [ ] P5-07 Implement approval requests and decisions
-- [ ] P5-08 Implement financial summaries and audit history
-- [ ] P5-09 Test financial permissions and amount calculations
-- [~] P5-10 Build finance frontend workflows and API integration
-- [ ] P5-11 Complete approval decisions and financial summary UI
+- [x] P5-07 Implement approval requests and decisions
+- [x] P5-08 Implement financial summaries and audit history
+- [x] P5-09 Test financial permissions and amount calculations
+- [x] P5-10 Build finance frontend workflows and API integration
+- [x] P5-11 Complete approval decisions and financial summary UI
 - [ ] P5-12 Verify finance workflow, GHS formatting, and financial-role restrictions
 
 **P5-01 evidence:** Added the `finance` app with organization-scoped budget categories, one project budget per project, and category allocation lines. Budget amounts use GHS and must match the project’s approved budget; approval records an audit event and synchronizes the approved amount to the project. Focused finance tests cover category creation, organization scoping, budget allocation validation, approval, and audit history.
@@ -319,11 +329,15 @@ Implement one complete phase at a time, following the live API contract, role pe
 
 **P5-06 evidence:** Added organization-scoped approval definitions for budgets, revisions, expenses, and payment requests, with amount bands, approval level, active flag, and an existing permission code as the approver requirement. CRUD access requires `approvals-configure`; changes are audited.
 
+**P5-10 evidence (2026-12-06):** Added edit/update flows for editable budgets, allocations, categories, expenses, payment requests, and approval rules; draft, rejected, and returned records expose the appropriate edit and resubmit actions. Corrected expense/payment returns to call the API's return-for-revision action. Payment submitters and approvers can load organization-scoped budget categories for their finance workflows. Verified expense and payment-request create, edit, submit, return, edit-after-return, and resubmit as `demo.finance`; at 390px the page has no viewport-level horizontal overflow and tables scroll within their containers. All 16 finance tests, Django checks, migration-drift check, frontend build, and lint pass; lint reports only three existing warnings in PlanningPage and ProjectsWorkspacePage.
+
+**P5-11 evidence (2026-12-06):** Added a project financial summary tab with portfolio totals and per-project budget, expenditure, pending request, approved-unpaid, remaining-budget, revision, and utilization details. Added a finance approval queue with nested decision history, server-computed `can_decide`/`can_cancel` capabilities, required reasons for reject/return, requester cancellation confirmation, and refresh after decisions. Payment submitters can read their own approval history even when they have no other finance-read role. Verified the summary and approval queue with demo data in the browser; approval history expands, reject/return reason validation blocks empty reasons, and at 375px the page has no viewport overflow while tables scroll internally. All 22 finance/audit tests pass; Django checks and migration-drift check pass; frontend build passes; lint reports only the three existing warnings in PlanningPage and ProjectsWorkspacePage.
+
 **Status:** In Progress
 
-**Validation:** `tests.test_finance` passes (5 tests); Django system check passes; `makemigrations --check --dry-run` reports no changes; finance migrations are applied to the development database. The full backend suite was not run.
+**Validation:** P5-11 implementation and validation complete. P5-12 remains to verify the finance workflows across roles and GHS formatting.
 
-**Exit evidence:** Budget, approval, expense, and payment workflow with GHS formatting and audit history.
+**Exit evidence:** Live finance records, project financial summaries, approval decisions and history, GHS formatting, and role-scoped finance workflows.
 
 ### P6 - Governance and Reporting
 
@@ -485,6 +499,13 @@ Record architectural decisions only after review.
 | 2026-12-06 | Demo Data | Added repeatable local visualization seed | Added `seed_demo` for demo organization/users/projects/hierarchy/planning/site/resource/finance records and a frontend synthetic-data banner; repeatable execution and 4-project live API visibility verified | Demo workspace ready |
 | 2026-12-06 | Integration | Completed P3-11 site evidence and mobile review wiring | Verified attachment upload, authenticated download, draft deletion, submitted-report read-only evidence, and manager review access at mobile width; focused tests, build, and lint pass | P3-11 complete; P4-11 next |
 | 2026-12-06 | Integration | Completed FI-04 workforce and contractor claims UI | Verified manager-scoped contractor APIs, contractor project/claim restrictions, full claim review lifecycle, and workforce register/deployment/attendance workflows at 390px; restored P3-11 report submission; focused tests, Django checks, migration drift, lint, and build pass | FI-04 complete; FI-05/P4-12 next |
+| 2026-12-06 | Integration | Completed FI-05 / P4-12 procurement and inventory UI wiring | Added live allocation and consumption workflows and resource demo data; verified procurement records, allocation creation, engineer-scoped allocation reads, and consumption at 390px; frontend lint/build and focused backend checks pass | P4-12 complete; P4-13 next |
+| 2026-12-06 | Integration | Completed FI-05 / P4-13 resource traceability and contractor UI verification | Verified request-to-receipt-to-linked allocation and consumption in the browser at 390px; contractor saw only its assigned project, with Procurement/Inventory hidden and resource API reads denied | FI-05 complete; FI-06/P5-07 next |
+| 2026-12-06 | Implementation | Completed P5-07 configurable approval requests and decisions | Added request/step/decision APIs, configurable multi-level routing, scoped reviewer authorization, requester cancellation, audit history, and budget submission UI alignment; 10 finance tests, Django checks, migration drift, frontend lint/build, and migrations pass | P5-07 complete; P5-08 next |
+| 2026-12-06 | Implementation | Completed P5-08 financial summaries and audit history | Added scoped project finance summaries and finance-only audit history with approved/unpaid payment treatment; 18 finance and audit tests, Django checks, and migration drift pass | P5-08 complete; P5-09 next |
+| 2026-12-06 | Testing | Completed P5-09 finance permission and amount verification | Added role-scope and payment role-separation coverage, tested exact budget/contract caps, and fixed finance list authorization plus paid-request double counting; 22 finance/audit tests, Django checks, and migration drift pass | P5-09 complete; FI-06/P5-10 next |
+| 2026-12-06 | Integration | Completed FI-06 / P5-10 finance frontend workflows | Added editable finance records and return/resubmit actions, enabled scoped category reads for payment submitters, and verified expense/payment request workflows at desktop and 390px; 16 finance tests, Django checks, migration drift, frontend build, and lint pass | P5-10 complete; P5-11 next |
+| 2026-12-06 | Integration | Completed FI-06 / P5-11 finance approval queue and summary UI | Added project-level financial summaries, approval decision/history UI, server-computed action capabilities, requester visibility, and reason-gated return/reject; browser checks passed at desktop and 375px, 22 finance/audit tests, Django checks, migration drift, frontend build, and lint pass | P5-11 complete; P5-12 next |
 
 ## 10. Completion Record
 

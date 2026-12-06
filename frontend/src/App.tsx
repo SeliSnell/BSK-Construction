@@ -25,7 +25,7 @@ const navigationGroups: NavigationGroup[] = [
   ] },
   { label: 'DELIVERY', items: [
     { id: 'planning', label: 'Planning & Schedule', icon: 'planning', permissions: ['planning-view', 'planning-manage'] },
-    { id: 'site-operations', label: 'Site Operations', icon: 'site', permissions: ['site-reports-submit', 'site-reports-review'] },
+    { id: 'site-operations', label: 'Site Operations', icon: 'site', permissions: ['site-reports-submit', 'site-reports-review', 'materials-consumption-view', 'materials-consumption-manage'] },
     { id: 'workforce', label: 'Workforce', icon: 'workforce', permissions: ['workforce-view'] },
     { id: 'contractors', label: 'Contractors', icon: 'contractors', permissions: ['contractors-view', 'contracts-view'] },
   ] },
@@ -195,10 +195,10 @@ function App() {
           {page === 'Overview' ? <OverviewDashboard projects={scopedProjects} loading={projectsLoading} error={workspaceError} searchTerm={searchTerm} canPlan={canPlan} canViewSiteReports={canViewSiteReports} onNavigate={navigateTo} /> : null}
           {page === 'Projects' ? <ProjectsWorkspacePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} canManage={canManageProjects} canPlan={canPlan} canViewOrganizationHierarchy={canViewOrganizationHierarchy} searchTerm={searchTerm} /> : null}
           {page === 'Planning & Schedule' ? <PlanningPage key={activeOrganizationId} projects={projectOptions} canManage={permissions.has('planning-manage')} /> : null}
-          {page === 'Site Operations' ? <SiteOperationsPage key={activeOrganizationId} projects={projectOptions} canSubmit={permissions.has('site-reports-submit')} canReview={permissions.has('site-reports-review')} /> : null}
+          {page === 'Site Operations' ? <SiteOperationsPage key={activeOrganizationId} projects={projectOptions} canSubmit={permissions.has('site-reports-submit')} canReview={permissions.has('site-reports-review')} canViewConsumption={permissions.has('materials-consumption-view') || permissions.has('materials-consumption-manage')} canManageConsumption={permissions.has('materials-consumption-manage')} /> : null}
           {page === 'Workforce' ? <WorkforcePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} canManage={permissions.has('workforce-manage')} /> : null}
           {page === 'Contractors' ? <ContractorsPage key={activeOrganizationId} organizationId={activeOrganizationId} projects={projectOptions} userId={user.id} canManage={permissions.has('contractors-manage')} canSubmit={permissions.has('contractor-progress-submit')} /> : null}
-          {page === 'Inventory' ? <InventoryPage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} canManage={permissions.has('inventory-manage')} /> : null}
+          {page === 'Inventory' ? <InventoryPage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} canManage={permissions.has('inventory-manage')} canLinkPurchaseRequests={['procurement-view', 'procurement-manage', 'purchase-requests-submit', 'purchase-requests-approve'].some((permission) => permissions.has(permission))} /> : null}
           {page === 'Procurement' ? <ProcurementPage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} permissions={permissions} /> : null}
           {page === 'Finance' ? <FinancePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} permissions={permissions} /> : null}
           {!['Overview', 'Projects', 'Planning & Schedule', 'Site Operations', 'Workforce', 'Contractors', 'Inventory', 'Procurement', 'Finance'].includes(page) && <section className="module-placeholder"><div className="placeholder-icon"><Icon name="layers" size={24} /></div><span className="eyebrow">WORKFLOW INTEGRATION PENDING</span><h1>{page}</h1><p>This module’s backend is available, but its operational screens are not connected yet.</p><button className="button-secondary" onClick={() => navigateTo('Overview')} type="button"><Icon name="overview" size={16} />Return to overview</button></section>}

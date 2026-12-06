@@ -191,6 +191,19 @@ class ProcurementTraceabilityAPITests(TestCase):
         allocation_id = allocation_response.data["data"]["id"]
 
         self.auth(self.field_user)
+        allocation_list = self.client.get(
+            "/api/inventory/material-allocations/",
+            {"project": str(self.project.pk)},
+        )
+        self.assertEqual(allocation_list.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            {item["id"] for item in allocation_list.data["data"]["results"]},
+            {allocation_id},
+        )
+        self.assertEqual(
+            self.client.get("/api/inventory/material-allocations/").status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
         consumption_response = self.client.post(
             "/api/site/material-consumption/",
             {

@@ -97,6 +97,11 @@ class StockBalanceSerializer(serializers.ModelSerializer):
 
 class MaterialAllocationSerializer(serializers.ModelSerializer):
     transfer_movement = serializers.SerializerMethodField()
+    material_name = serializers.CharField(source="material.name", read_only=True)
+    material_code = serializers.CharField(source="material.code", read_only=True)
+    unit_of_measure = serializers.CharField(source="material.unit_of_measure", read_only=True)
+    source_location_name = serializers.CharField(source="source_location.name", read_only=True)
+    destination_location_name = serializers.CharField(source="destination_location.name", read_only=True)
     created_by = serializers.PrimaryKeyRelatedField(read_only=True)
     purchase_request_line = serializers.PrimaryKeyRelatedField(
         queryset=PurchaseRequestLine.objects.select_related(
@@ -111,7 +116,8 @@ class MaterialAllocationSerializer(serializers.ModelSerializer):
         fields = (
             "id", "project", "material", "source_location", "destination_location",
             "purchase_request_line", "allocated_quantity", "remaining_quantity", "notes", "created_by",
-            "created_at", "transfer_movement",
+            "created_at", "transfer_movement", "material_name", "material_code", "unit_of_measure",
+            "source_location_name", "destination_location_name",
         )
         read_only_fields = ("id", "remaining_quantity", "created_by", "created_at", "transfer_movement")
 

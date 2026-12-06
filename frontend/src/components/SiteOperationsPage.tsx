@@ -8,11 +8,19 @@ type SiteReport = {
   weather: string; work_summary: string; work_in_progress: string; challenges: string; delays: string
   safety_observations: string; quality_observations: string; supervisor_comment: string; status: string
 }
+type MaterialAllocation = {
+  id: string; project: string; material_name: string; material_code: string; unit_of_measure: string
+  destination_location_name: string; allocated_quantity: string; remaining_quantity: string
+}
+type MaterialConsumption = {
+  id: string; project: string; report: string | null; allocation: string | null; material_name: string
+  material_identifier: string; consumption_date: string; quantity: string; unit: string; notes: string
+}
 type ReportAttachment = {
   id: string; report: string; kind: 'photo' | 'document'; file_name: string; file_size: number
   description: string; created_at: string
 }
-type Props = { projects: ProjectOption[]; canSubmit: boolean; canReview: boolean }
+type Props = { projects: ProjectOption[]; canSubmit: boolean; canReview: boolean; canViewConsumption: boolean; canManageConsumption: boolean }
 
 function messageFor(error: unknown) {
   if (!(error instanceof ApiError)) return 'The site report service could not be reached.'
@@ -32,7 +40,7 @@ function formatFileSize(size: number) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function SiteOperationsPage({ projects, canSubmit, canReview }: Props) {
+export function SiteOperationsPage({ projects, canSubmit, canReview, canViewConsumption, canManageConsumption }: Props) {
   const [reports, setReports] = useState<SiteReport[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -54,6 +62,11 @@ export function SiteOperationsPage({ projects, canSubmit, canReview }: Props) {
   const projectScope = projects.map((project) => project.id).join(',')
 
   const loadReports = useCallback(async (signal?: AbortSignal) => {
+    if (!canSubmit && !canReview) {
+      setReports([])
+      setLoading(false)
+      return
+    }
     setLoading(true)
     try {
       const projectIds = projectScope.split(',').filter(Boolean)
@@ -64,7 +77,7 @@ export function SiteOperationsPage({ projects, canSubmit, canReview }: Props) {
       setReports(rows.flat()); setError('')
     } catch (cause) { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(messageFor(cause)) }
     finally { if (!signal?.aborted) setLoading(false) }
-  }, [projectScope])
+  }, [projectScope, canSubmit, canReview])
 
   // oxlint-disable-next-line react/set-state-in-effect -- The report list is updated only after the API request resolves.
   useEffect(() => {
@@ -285,5 +298,106 @@ export function SiteOperationsPage({ projects, canSubmit, canReview }: Props) {
         </Fragment>)}</tbody>
       </table></div> : <EmptyState description={canSubmit ? 'Create a draft report to start tracking site activity.' : 'No reports are available in your assigned scope.'} icon="site" title="No site reports" />}
     </section>
+    {canViewConsumption && <MaterialConsumptionSection projects={projects} reports={reports} canManage={canManageConsumption} />}
   </div>
+}
+
+function MaterialConsumptionSection({ projects, reports, canManage }: { projects: ProjectOption[]; reports: SiteReport[]; canManage: boolean }) {
+  const [allocations, setAllocations] = useState<MaterialAllocation[]>([])
+  const [consumptions, setConsumptions] = useState<MaterialConsumption[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [showForm, setShowForm] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [projectId, setProjectId] = useState(projects[0]?.id ?? '')
+  const [allocationId, setAllocationId] = useState('')
+  const [consumptionDate, setConsumptionDate] = useState(today)
+  const [reportId, setReportId] = useState('')
+  const projectScope = projects.map((project) => project.id).join(',')
+  const activeProjectId = projects.some((project) => project.id === projectId) ? projectId : projects[0]?.id ?? ''
+
+  const reload = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true)
+    try {
+      const projectIds = projectScope.split(',').filter(Boolean)
+      const [consumptionPages, allocationPages] = await Promise.all([
+        Promise.all(projectIds.map((id) => apiList<MaterialConsumption>(`/api/site/material-consumption/?project=${encodeURIComponent(id)}&page_size=100`, signal))),
+        Promise.all(projectIds.map((id) => apiList<MaterialAllocation>(`/api/inventory/material-allocations/?project=${encodeURIComponent(id)}&page_size=100`, signal))),
+      ])
+      setConsumptions(consumptionPages.flatMap(unwrapList))
+      setAllocations(allocationPages.flatMap(unwrapList))
+      setError('')
+    } catch (cause) {
+      if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(messageFor(cause))
+    } finally {
+      if (!signal?.aborted) setLoading(false)
+    }
+  }, [projectScope])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    // oxlint-disable-next-line react/set-state-in-effect -- Consumption lists update after their scoped API requests complete.
+    void reload(controller.signal)
+    return () => controller.abort()
+  }, [reload])
+
+  const projectLabel = (id: string) => projects.find((project) => project.id === id)?.name ?? 'Project'
+  const availableAllocations = allocations.filter((allocation) => allocation.project === activeProjectId && Number(allocation.remaining_quantity) > 0)
+  const selectedAllocation = availableAllocations.find((allocation) => allocation.id === allocationId)
+  const matchingDraftReports = reports.filter((report) => report.project === activeProjectId && report.status === 'draft' && report.report_date === consumptionDate)
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSaving(true)
+    setError('')
+    setNotice('')
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries())
+    try {
+      await apiRequest('/api/site/material-consumption/', {
+        method: 'POST',
+        body: JSON.stringify({
+          project: values.project,
+          allocation: values.allocation,
+          consumption_date: values.consumption_date,
+          quantity: values.quantity,
+          report: values.report || null,
+          notes: values.notes,
+        }),
+      })
+      setShowForm(false)
+      setAllocationId('')
+      setReportId('')
+      setNotice('Material consumption recorded and stock updated.')
+      await reload()
+    } catch (cause) {
+      setError(messageFor(cause))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <section className="panel projects-directory">
+    <div className="panel-heading">
+      <div><span className="eyebrow">FIELD MATERIALS</span><h2>Material consumption</h2></div>
+      <div className="panel-heading-actions"><span className="record-count">{consumptions.length} records</span>{canManage && <button className="button-secondary" onClick={() => setShowForm((open) => !open)} type="button">{showForm ? 'Close form' : 'Record consumption'}</button>}</div>
+    </div>
+    {error && <div className="api-alert" role="alert">{error}<button onClick={() => void reload()} type="button">Retry</button></div>}
+    {notice && <div className="api-notice" role="status">{notice}</div>}
+    {showForm && canManage && <form className="api-form" onSubmit={(event) => void submit(event)}>
+      <div className="panel-heading"><div><span className="eyebrow">STOCK-ISSUED MATERIAL</span><h3>Record project consumption</h3></div></div>
+      <div className="api-form-grid">
+        <label>Project<select name="project" onChange={(event) => { setProjectId(event.target.value); setAllocationId(''); setReportId('') }} required value={activeProjectId}><option value="">Select project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></label>
+        <label>Available allocation<select name="allocation" onChange={(event) => setAllocationId(event.target.value)} required value={allocationId}><option value="">Select allocated material</option>{availableAllocations.map((allocation) => <option key={allocation.id} value={allocation.id}>{allocation.material_code ? `${allocation.material_code} · ` : ''}{allocation.material_name} · {allocation.remaining_quantity} {allocation.unit_of_measure} remaining · {allocation.destination_location_name}</option>)}</select>{activeProjectId && availableAllocations.length === 0 && <span className="project-meta">No unconsumed allocations are available for this project.</span>}</label>
+        <label>Consumption date<input name="consumption_date" onChange={(event) => { setConsumptionDate(event.target.value); setReportId('') }} required type="date" value={consumptionDate} /></label>
+        <label>Quantity<input max={selectedAllocation?.remaining_quantity} min="0.001" name="quantity" required step="0.001" type="number" />{selectedAllocation && <span className="project-meta">Up to {selectedAllocation.remaining_quantity} {selectedAllocation.unit_of_measure} remaining.</span>}</label>
+        <label className="api-form-wide">Draft site report (optional)<select name="report" onChange={(event) => setReportId(event.target.value)} value={reportId}><option value="">Do not link a report</option>{matchingDraftReports.map((report) => <option key={report.id} value={report.id}>{report.report_type} report · {report.report_date}</option>)}</select></label>
+        <label className="api-form-wide">Notes<textarea name="notes" rows={2} /></label>
+      </div>
+      <div className="api-form-actions"><button className="button-secondary" onClick={() => setShowForm(false)} type="button">Cancel</button><button className="button-primary" disabled={saving || !availableAllocations.length} type="submit">{saving ? 'Saving…' : 'Save consumption'}</button></div>
+    </form>}
+    {loading ? <p className="api-loading">Loading material consumption…</p> : consumptions.length ? <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Project</th><th>Date</th><th>Material</th><th>Quantity</th><th>Site report</th><th>Notes</th></tr></thead><tbody>
+      {consumptions.map((item) => <tr key={item.id}><td>{projectLabel(item.project)}</td><td>{item.consumption_date}</td><td>{item.material_identifier ? `${item.material_identifier} · ` : ''}{item.material_name}</td><td>{item.quantity} {item.unit}</td><td>{item.report ? reports.find((report) => report.id === item.report)?.report_date ?? 'Linked report' : '—'}</td><td>{item.notes || '—'}</td></tr>)}
+    </tbody></table></div> : <EmptyState description="Project consumption appears here after materials are allocated and recorded from the field." icon="inventory" title="No consumption records" />}
+  </section>
 }

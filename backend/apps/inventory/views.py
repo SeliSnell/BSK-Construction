@@ -32,6 +32,16 @@ def _scoped_organizations(user, codes):
     return _organization_grants(user, codes).values("organization_id")
 
 
+def _has_project_grant(user, project, codes):
+    return RoleAssignment.objects.filter(
+        user=user,
+        organization=project.organization,
+        organization__is_active=True,
+        role__is_active=True,
+        role__permissions__code__in=codes,
+    ).filter(Q(project_id__isnull=True) | Q(project_id=project.pk)).exists()
+
+
 class MaterialPermission(BasePermission):
     message = "You do not have permission to access material catalogue records."
 
@@ -180,19 +190,70 @@ class OrganizationInventoryPermission(BasePermission):
         return grants.exists()
 
 
+class StockLocationPermission(BasePermission):
+    message = "You do not have permission to access stock locations."
+
+    def has_permission(self, request, view):
+        if not request.user.is_authenticated:
+            return False
+        if request.user.is_superuser:
+            return True
+
+        action_name = getattr(view, "action", None)
+        write = action_name in {"create", "update", "partial_update", "destroy"}
+        organization_id = None
+        if action_name == "create":
+            organization_id = request.data.get("organization")
+        elif action_name == "list":
+            organization_id = request.query_params.get("organization")
+        if action_name in {"retrieve", "update", "partial_update", "destroy"}:
+            organization_id = StockLocation.objects.filter(
+                pk=view.kwargs.get("pk")
+            ).values_list("organization_id", flat=True).first()
+
+        codes = ("inventory-manage",) if write else ("inventory-view", "inventory-manage")
+        grants = _organization_grants(request.user, codes)
+        if organization_id:
+            grants = grants.filter(organization_id=organization_id)
+        if grants.exists():
+            return True
+        if write or action_name not in {"list", "retrieve"}:
+            return False
+
+        project_id = request.query_params.get("project")
+        project = Project.objects.filter(pk=project_id).first() if project_id else None
+        if project is None or (
+            organization_id and str(project.organization_id) != str(organization_id)
+        ):
+            return False
+        return _has_project_grant(request.user, project, ("goods-receive",))
+
+
 class StockLocationViewSet(viewsets.ModelViewSet):
     serializer_class = StockLocationSerializer
-    permission_classes = (OrganizationInventoryPermission,)
+    permission_classes = (StockLocationPermission,)
 
     def get_queryset(self):
         queryset = StockLocation.objects.select_related("organization", "project")
-        for parameter, field in (("organization", "organization_id"), ("project", "project_id"), ("location_type", "location_type"), ("is_active", "is_active")):
+        for parameter, field in (("organization", "organization_id"), ("location_type", "location_type"), ("is_active", "is_active")):
             value = self.request.query_params.get(parameter)
             if value:
                 queryset = queryset.filter(**{field: value})
+        project_id = self.request.query_params.get("project")
+        if project_id:
+            queryset = queryset.filter(Q(project_id=project_id) | Q(project__isnull=True))
         if self.request.user.is_superuser:
             return queryset
-        return queryset.filter(organization_id__in=_scoped_organizations(self.request.user, ("inventory-view", "inventory-manage")))
+        inventory_locations = queryset.filter(
+            organization_id__in=_scoped_organizations(
+                self.request.user, ("inventory-view", "inventory-manage")
+            )
+        )
+        project = Project.objects.filter(pk=project_id).first() if project_id else None
+        if project and _has_project_grant(self.request.user, project, ("goods-receive",)):
+            receiver_locations = queryset.filter(organization_id=project.organization_id)
+            return (inventory_locations | receiver_locations).distinct()
+        return inventory_locations
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -264,12 +325,46 @@ class MaterialAllocationPermission(BasePermission):
             if project is None:
                 return _organization_grants(request.user, ("inventory-manage",)).exists()
             return _organization_grants(request.user, ("inventory-manage",)).filter(organization_id=project.organization_id).exists()
-        return _organization_grants(request.user, ("inventory-view", "inventory-manage")).exists()
+        if _organization_grants(request.user, ("inventory-view", "inventory-manage")).exists():
+            return True
+        project_id = request.query_params.get("project")
+        if getattr(view, "action", None) == "retrieve":
+            project_id = MaterialAllocation.objects.filter(
+                pk=view.kwargs.get("pk")
+            ).values_list("project_id", flat=True).first()
+        if not project_id:
+            return False
+        project = Project.objects.filter(pk=project_id).first()
+        if project is None:
+            return False
+        return RoleAssignment.objects.filter(
+            user=request.user,
+            organization=project.organization,
+            organization__is_active=True,
+            role__is_active=True,
+            role__permissions__code__in=(
+                "materials-consumption-view",
+                "materials-consumption-manage",
+            ),
+        ).filter(Q(project_id__isnull=True) | Q(project_id=project.pk)).exists()
 
     def has_object_permission(self, request, view, obj):
         if request.user.is_superuser:
             return True
-        return _organization_grants(request.user, ("inventory-view", "inventory-manage")).filter(organization_id=obj.project.organization_id).exists()
+        has_inventory_access = _organization_grants(
+            request.user, ("inventory-view", "inventory-manage")
+        ).filter(organization_id=obj.project.organization_id).exists()
+        has_consumption_access = RoleAssignment.objects.filter(
+            user=request.user,
+            organization=obj.project.organization,
+            organization__is_active=True,
+            role__is_active=True,
+            role__permissions__code__in=(
+                "materials-consumption-view",
+                "materials-consumption-manage",
+            ),
+        ).filter(Q(project_id__isnull=True) | Q(project_id=obj.project_id)).exists()
+        return has_inventory_access or has_consumption_access
 
 
 class MaterialAllocationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet):
@@ -286,7 +381,32 @@ class MaterialAllocationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, 
                 queryset = queryset.filter(**{field: value})
         if self.request.user.is_superuser:
             return queryset
-        return queryset.filter(project__organization_id__in=_scoped_organizations(self.request.user, ("inventory-view", "inventory-manage")))
+        consumption_grants = RoleAssignment.objects.filter(
+            user=self.request.user,
+            organization__is_active=True,
+            role__is_active=True,
+            role__permissions__code__in=(
+                "materials-consumption-view",
+                "materials-consumption-manage",
+            ),
+        )
+        return queryset.filter(
+            Q(
+                project__organization_id__in=_scoped_organizations(
+                    self.request.user, ("inventory-view", "inventory-manage")
+                )
+            )
+            | Q(
+                project__organization_id__in=consumption_grants.filter(
+                    project_id__isnull=True
+                ).values("organization_id")
+            )
+            | Q(
+                project_id__in=consumption_grants.filter(
+                    project_id__isnull=False
+                ).values("project_id")
+            )
+        ).distinct()
 
     @transaction.atomic
     def create(self, request, *args, **kwargs):

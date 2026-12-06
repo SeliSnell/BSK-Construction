@@ -618,8 +618,8 @@ button:disabled {
 .api-form-grid .api-form-wide { grid-column: 1 / -1; }
 .api-form textarea { resize: vertical; }
 .api-form-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 19px; }
-.module-tabs { display: flex; gap: 5px; margin: 0 0 16px; padding: 4px; border: 1px solid var(--line-soft); border-radius: 9px; background: #121920; width: fit-content; }
-.module-tabs button { min-height: 34px; padding: 0 13px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+.module-tabs { display: flex; gap: 5px; max-width: 100%; margin: 0 0 16px; padding: 4px; border: 1px solid var(--line-soft); border-radius: 9px; background: #121920; overflow-x: auto; width: fit-content; }
+.module-tabs button { flex: 0 0 auto; min-height: 34px; padding: 0 13px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
 .module-tabs button.active { background: var(--panel-bg-raised); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--line); }
 .project-link { padding: 0; border: 0; background: none; color: var(--text-primary); font-weight: 650; text-align: left; cursor: pointer; }
 .project-link:hover { color: var(--accent); }
@@ -629,6 +629,19 @@ button:disabled {
 .review-controls { display: grid; gap: 8px; min-width: 220px; margin-top: 10px; }
 .review-controls label { display: grid; gap: 6px; color: var(--text-secondary); font-size: 11px; font-weight: 600; }
 .review-controls textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px; background: #111820; color: var(--text-primary); resize: vertical; }
+.finance-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 13px; margin-bottom: 14px; }
+.finance-summary-grid .metric-card { min-height: 126px; grid-template-columns: 1fr; }
+.finance-summary-grid .metric-value { font-size: 21px; overflow-wrap: anywhere; }
+.finance-summary-note { margin: 0 0 14px; color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
+.finance-summary-detail { display: block; margin-top: 5px; color: var(--text-secondary); font-size: 10px; line-height: 1.4; white-space: normal; }
+.finance-approval-table { min-width: 860px; }
+.finance-approval-history { min-width: 185px; }
+.finance-approval-history ol { margin: 8px 0 0; padding-left: 20px; }
+.finance-approval-history li { margin-bottom: 8px; }
+.finance-approval-actions { display: grid; min-width: 220px; gap: 7px; }
+.finance-approval-actions .review-controls { min-width: 0; margin-top: 0; }
+.finance-validation-error { color: var(--red); font-size: 11px; }
+.finance-approval-actions button:disabled { cursor: wait; opacity: 0.6; }
 .danger-text { color: var(--red); }
 .danger-text:hover { color: #f0aaa2; }
 .status-badge.planning { color: var(--blue); }
@@ -1046,6 +1059,12 @@ button:disabled {
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 11px;
+}
+
+.panel-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .panel-heading h2 {

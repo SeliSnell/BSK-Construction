@@ -81,6 +81,79 @@ class InventoryStockAPITests(TestCase):
         self.auth(self.viewer)
         self.assertEqual(self.client.get("/api/inventory/stock-locations/").status_code, status.HTTP_200_OK)
 
+    def test_goods_receiver_can_read_shared_and_assigned_project_locations_only(self):
+        receiver = get_user_model().objects.create_user(
+            username="project-goods-receiver", password="Pass-2026-Strong!"
+        )
+        role = Role.objects.create(code="project-goods-receiver", name="Project Goods Receiver")
+        role.permissions.add(AccessPermission.objects.get(code="goods-receive"))
+        RoleAssignment.objects.create(
+            user=receiver,
+            role=role,
+            organization=self.organization,
+            project_id=self.project.pk,
+        )
+        development = Development.objects.create(
+            organization=self.organization,
+            name="Unassigned development",
+            code="unassigned-stock-dev",
+        )
+        phase = DevelopmentPhase.objects.create(
+            development=development,
+            name="Unassigned phase",
+            code="unassigned-stock-phase",
+            sequence=1,
+        )
+        other_project = Project.objects.create(
+            organization=self.organization,
+            development_phase=phase,
+            category=self.project.category,
+            name="Unassigned project",
+            code="unassigned-stock-project",
+        )
+        other_site = StockLocation.objects.create(
+            organization=self.organization,
+            project=other_project,
+            code="OTHER-SITE",
+            name="Unassigned project site",
+            location_type=StockLocation.LocationType.SITE,
+        )
+
+        self.auth(receiver)
+        response = self.client.get(
+            "/api/inventory/stock-locations/",
+            {"organization": str(self.organization.pk), "project": str(self.project.pk)},
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
+        location_ids = {row["id"] for row in response.data["data"]["results"]}
+        self.assertEqual(
+            location_ids,
+            {str(self.main.pk), str(self.secondary.pk), str(self.site.pk)},
+        )
+        self.assertNotIn(str(other_site.pk), location_ids)
+        self.assertEqual(
+            self.client.get(
+                "/api/inventory/stock-locations/",
+                {"organization": str(self.organization.pk)},
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.get(
+                "/api/inventory/stock-locations/",
+                {"organization": str(self.organization.pk), "project": str(other_project.pk)},
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/inventory/stock-locations/",
+                {"organization": str(self.organization.pk), "code": "NEW", "name": "New location"},
+                format="json",
+            ).status_code,
+            status.HTTP_403_FORBIDDEN,
+        )
+
     def test_adjustment_and_transfer_update_balances_and_create_immutable_ledger(self):
         adjustment = self.movement(StockMovement.MovementType.ADJUSTMENT_IN, "10.000", destination=self.main)
         self.assertEqual(adjustment.status_code, status.HTTP_201_CREATED, adjustment.data)
