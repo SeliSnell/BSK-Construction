@@ -10,6 +10,9 @@ SECRET_KEY = os.environ.get(
     "local-development-only-do-not-use-in-production",
 )
 DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() in {"1", "true", "yes"}
+ALLOW_PUBLIC_SIGNUP = os.environ.get(
+    "ALLOW_PUBLIC_SIGNUP", "false"
+).lower() in {"1", "true", "yes"}
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
@@ -30,6 +33,11 @@ INSTALLED_APPS = [
     "apps.audit.apps.AuditConfig",
     "apps.projects.apps.ProjectsConfig",
     "apps.site_operations.apps.SiteOperationsConfig",
+    "apps.workforce.apps.WorkforceConfig",
+    "apps.contractors.apps.ContractorsConfig",
+    "apps.procurement.apps.ProcurementConfig",
+    "apps.inventory.apps.InventoryConfig",
+    "apps.finance.apps.FinanceConfig",
 ]
 
 REST_FRAMEWORK = {
@@ -42,6 +50,7 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "config.api.exceptions.api_exception_handler",
     "DEFAULT_PAGINATION_CLASS": "config.api.pagination.StandardResultsSetPagination",
     "PAGE_SIZE": 20,
+    "DEFAULT_THROTTLE_RATES": {"registration": "10/hour"},
 }
 
 SIMPLE_JWT = {

@@ -255,7 +255,7 @@ These categories are planning defaults derived from the master brief, not confir
 - `WorkforceDeployment`
 - `EquipmentUsage`
 - `MaterialConsumption`
-- `SitePhotograph`
+- `SiteReportAttachment`
 - `SiteObservation`
 
 ### Workforce and Contractors
@@ -272,20 +272,24 @@ These categories are planning defaults derived from the master brief, not confir
 - `Supplier`
 - `Material`
 - `MaterialRequest`
+- `MaterialRequestLine`
 - `PurchaseRequest`
 - `PurchaseOrder`
 - `PurchaseOrderLine`
 - `Delivery`
-- `GoodsReceived`
+- `GoodsReceivedLine`
 - `StockLocation`
 - `StockMovement`
 - `MaterialAllocation`
 - `StockBalance`
 
+The initial supplier and material catalogues are organization-scoped. A material has a unit of measure, optional category and default supplier, GHS unit cost, and reorder threshold. Supplier references must belong to the same organization as the material. Stock locations are organization-scoped and may optionally be tied to one project. Stock movements form an append-only ledger; balances are maintained per material and location. Confirmed goods receipts add accepted quantities to a selected location, transfers move existing stock between locations, and adjustments require a reason or reference. Project allocations transfer stock into a project location, and site consumption is charged against an allocation. Negative balances are rejected.
+
 ### Finance
 
 - `ProjectBudget`
 - `BudgetCategory`
+- `BudgetLine`
 - `BudgetRevision`
 - `Expense`
 - `PaymentRequest`
@@ -317,7 +321,14 @@ These categories are planning defaults derived from the master brief, not confir
 - Tasks may depend on one or more other tasks.
 - Project members and contractors are assigned through explicit membership records.
 - Site reports belong to a project and may include task, activity, workforce, equipment, material, issue, and document references.
-- Material requests trace to purchase requests, purchase orders, deliveries, goods received records, allocations, and consumption.
+- Equipment usage is recorded per project and date, with an equipment label, optional identifier, operating hours, and optional operator; it may reference a same-project, same-day draft site report.
+- Material allocations transfer stock from an organization or same-project location into a project stock location and track the remaining allocated quantity; they may reference an approved purchase-request line. New material-consumption records link to an allocation and same-project draft site report/work package/task context, then create a stock consumption movement and decrement both the allocation remainder and location balance. Stock-linked consumption records are immutable so the ledger stays consistent.
+- Suppliers belong to an organization and may be referenced as a material's default supplier; materials are organization-scoped catalogue items with unit, optional category, GHS unit cost, and a reorder threshold. Catalogue records do not imply stock on hand.
+- Material requests belong to a project and requester, may reference a work package and task, and contain one or more catalogue material lines with requested quantities. Material name and unit are snapshotted on each line. Requests move through draft, submitted, approved, or returned states; procurement review is a P4 baseline and configurable approval routing remains later work.
+- A purchase request is created from one approved material request and snapshots its requested items and current catalogue estimate. It follows draft, submitted, approved, or returned status. Purchase orders reference an approved purchase request, a same-organization supplier, and one or more requested lines; multiple orders may split quantities, but the combined active order quantity cannot exceed the approved request. Deliveries reference issued purchase orders and record goods received against order lines, with accepted and rejected quantities, receiver, timestamp, and audit history. Multiple partial deliveries are allowed, but confirmed quantities cannot exceed ordered quantities. Confirming a delivery adds accepted quantities to its stock location through receipt movements; rejected goods remain in the receipt record and do not increase stock.
+- Site report attachments store photographs and supporting documents under opaque storage names; only report-authorized users can retrieve them through the API.
+- Site observations record quality, safety, and site-issue categories against a report, with severity, ownership, due date, and resolution tracking; issue-category observations are the field-level issue workflow, separate from the broader Phase 6 issue/risk register.
+- Material requests trace through purchase-request lines, purchase orders, deliveries, goods received records, optional allocations, and stock-linked site consumption.
 - Budgets and expenditure belong to a project and, where applicable, a budget category.
 - Approval requests reference a source record and retain decision history.
 - Documents may be associated with projects, work packages, tasks, contractors, procurement records, or finance records.
@@ -446,7 +457,7 @@ Each decision should retain requester, reviewer, decision, timestamp, comments, 
 - Use Django's storage interface with local `FileSystemStorage` for development; production storage remains an open decision.
 - Persist development media in the Compose `media_data` volume shared by the backend and worker.
 - Start with a configurable 10 MiB limit and signature-checked PDF, JPEG, PNG, and WebP uploads.
-- Store uploads under generated names. Do not expose media through public static URLs; future download endpoints must enforce authorization.
+- Store uploads under generated names. Do not expose media through public static URLs; site report downloads must enforce report access, and future download endpoints must enforce their own authorization.
 - Confirm accepted formats, maximum sizes, storage provider, retention, and access policies before operational use.
 
 ### Initial Authentication Baseline

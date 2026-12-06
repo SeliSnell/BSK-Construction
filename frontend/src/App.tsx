@@ -1,231 +1,208 @@
-import { useState } from 'react'
-import { FormField } from './components/FormField'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { apiList, apiRequest, logout, unwrapList, type CurrentUser } from './api'
+import { LoginPage } from './components/LoginPage'
 import { Icon, type IconName } from './components/Icon'
-import { OverviewDashboard, ProjectsPage } from './components/OverviewDashboard'
+import { ProjectsWorkspacePage } from './components/ProjectsWorkspacePage'
+import { SiteOperationsPage } from './components/SiteOperationsPage'
+import { WorkforcePage } from './components/WorkforcePage'
+import { ContractorsPage } from './components/ContractorsPage'
+import { InventoryPage } from './components/InventoryPage'
+import { ProcurementPage } from './components/ProcurementPage'
+import { FinancePage } from './components/FinancePage'
+import { PlanningPage } from './components/PlanningPage'
+import { OverviewDashboard } from './components/OverviewDashboard'
 
-type NavigationItem = {
-  id: string
-  label: string
-  icon: IconName
-  permissions: string[]
-}
+type NavigationItem = { id: string; label: string; icon: IconName; permissions: string[] }
+type NavigationGroup = { label: string; items: NavigationItem[] }
+type ProjectSummary = { id: string; name: string; code: string; status: string; priority: string; approved_budget: string; planned_completion_date: string | null; updated_at: string }
 
-type NavigationGroup = {
-  label: string
-  items: NavigationItem[]
-}
+const ACTIVE_ORGANIZATION_KEY = 'bsk-active-organization'
 
 const navigationGroups: NavigationGroup[] = [
-  {
-    label: 'WORKSPACE',
-    items: [
-      { id: 'overview', label: 'Overview', icon: 'overview', permissions: ['reports-view'] },
-      { id: 'projects', label: 'Projects', icon: 'projects', permissions: ['projects-view'] },
-    ],
-  },
-  {
-    label: 'DELIVERY',
-    items: [
-      { id: 'planning', label: 'Planning & Schedule', icon: 'planning', permissions: ['planning-view'] },
-      {
-        id: 'site-operations',
-        label: 'Site Operations',
-        icon: 'site',
-        permissions: ['site-reports-submit', 'site-reports-review'],
-      },
-      { id: 'workforce', label: 'Workforce', icon: 'workforce', permissions: ['workforce-view'] },
-      { id: 'contractors', label: 'Contractors', icon: 'contractors', permissions: ['contractors-view'] },
-    ],
-  },
-  {
-    label: 'RESOURCES',
-    items: [
-      { id: 'procurement', label: 'Procurement', icon: 'procurement', permissions: ['procurement-view'] },
-      { id: 'inventory', label: 'Inventory', icon: 'inventory', permissions: ['inventory-view'] },
-      { id: 'finance', label: 'Finance', icon: 'finance', permissions: ['finance-view'] },
-      { id: 'issues', label: 'Issues & Risks', icon: 'issues', permissions: ['issues-view'] },
-      { id: 'documents', label: 'Documents', icon: 'documents', permissions: ['documents-view'] },
-    ],
-  },
-  {
-    label: 'MANAGEMENT',
-    items: [
-      { id: 'reports', label: 'Reports', icon: 'reports', permissions: ['reports-view'] },
-      { id: 'approvals', label: 'Approvals', icon: 'approvals', permissions: ['approvals-review', 'approvals-configure'] },
-      {
-        id: 'administration',
-        label: 'Administration',
-        icon: 'administration',
-        permissions: ['users-manage', 'roles-manage', 'organizations-manage'],
-      },
-    ],
-  },
+  { label: 'WORKSPACE', items: [
+    { id: 'overview', label: 'Overview', icon: 'overview', permissions: ['projects-view', 'reports-view'] },
+    { id: 'projects', label: 'Projects', icon: 'projects', permissions: ['projects-view'] },
+  ] },
+  { label: 'DELIVERY', items: [
+    { id: 'planning', label: 'Planning & Schedule', icon: 'planning', permissions: ['planning-view', 'planning-manage'] },
+    { id: 'site-operations', label: 'Site Operations', icon: 'site', permissions: ['site-reports-submit', 'site-reports-review'] },
+    { id: 'workforce', label: 'Workforce', icon: 'workforce', permissions: ['workforce-view'] },
+    { id: 'contractors', label: 'Contractors', icon: 'contractors', permissions: ['contractors-view', 'contracts-view'] },
+  ] },
+    { label: 'RESOURCES', items: [
+    { id: 'procurement', label: 'Procurement', icon: 'procurement', permissions: ['procurement-view', 'procurement-manage', 'materials-request', 'purchase-requests-submit', 'purchase-requests-approve', 'suppliers-manage', 'goods-receive'] },
+    { id: 'inventory', label: 'Inventory', icon: 'inventory', permissions: ['inventory-view', 'inventory-manage'] },
+    { id: 'finance', label: 'Finance', icon: 'finance', permissions: ['finance-view', 'finance-manage', 'payments-submit', 'payments-approve', 'budgets-approve', 'approvals-configure'] },
+    { id: 'issues', label: 'Issues & Risks', icon: 'issues', permissions: ['issues-view'] },
+    { id: 'documents', label: 'Documents', icon: 'documents', permissions: ['documents-view'] },
+  ] },
+  { label: 'MANAGEMENT', items: [
+    { id: 'reports', label: 'Reports', icon: 'reports', permissions: ['reports-view'] },
+    { id: 'approvals', label: 'Approvals', icon: 'approvals', permissions: ['approvals-review', 'approvals-configure', 'budgets-approve', 'payments-approve', 'purchase-requests-approve'] },
+    { id: 'administration', label: 'Administration', icon: 'administration', permissions: ['users-manage', 'roles-manage', 'organizations-manage'] },
+  ] },
 ]
 
-// Preview grants are local display data only; live permissions must come from the API.
-const previewPermissionCodes = new Set(
-  navigationGroups.flatMap((group) => group.items.flatMap((item) => item.permissions)),
-)
-const todayLabel = new Intl.DateTimeFormat('en-GB', {
-  day: '2-digit',
-  month: 'short',
-  year: 'numeric',
-}).format(new Date())
+function permissionsFor(user: CurrentUser, organizationId: string) {
+  return new Set(user.role_assignments
+    .filter((assignment) => !organizationId || assignment.organization.id === organizationId)
+    .flatMap((assignment) => assignment.permissions))
+}
 
 function App() {
+  const [user, setUser] = useState<CurrentUser | null>(null)
+  const [authLoading, setAuthLoading] = useState(true)
   const [activePage, setActivePage] = useState('Overview')
   const [searchTerm, setSearchTerm] = useState('')
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
+  const [activeOrganizationId, setActiveOrganizationId] = useState(() => sessionStorage.getItem(ACTIVE_ORGANIZATION_KEY) ?? '')
+  const [projects, setProjects] = useState<ProjectSummary[]>([])
+  const [projectScopeId, setProjectScopeId] = useState('')
+  const [workspaceError, setWorkspaceError] = useState('')
 
-  const visibleNavigation = navigationGroups
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) =>
-        item.permissions.some((permission) => previewPermissionCodes.has(permission)),
-      ),
-    }))
-    .filter((group) => group.items.length > 0)
+  const loadUser = useCallback(async () => {
+    try {
+      const currentUser = await apiRequest<CurrentUser>('/api/auth/me/')
+      setProjectScopeId('')
+      setProjects([])
+      setUser(currentUser)
+      setActiveOrganizationId((current) => {
+        const assignments = currentUser.role_assignments
+        const currentStillAvailable = assignments.some((assignment) => assignment.organization.id === current)
+        const nextOrganizationId = currentStillAvailable ? current : (assignments[0]?.organization.id ?? '')
+        if (nextOrganizationId) sessionStorage.setItem(ACTIVE_ORGANIZATION_KEY, nextOrganizationId)
+        else sessionStorage.removeItem(ACTIVE_ORGANIZATION_KEY)
+        return nextOrganizationId
+      })
+    } catch {
+      setUser(null)
+      sessionStorage.removeItem(ACTIVE_ORGANIZATION_KEY)
+    } finally { setAuthLoading(false) }
+  }, [])
+
+  // oxlint-disable-next-line react/set-state-in-effect -- This callback awaits /me before updating the session.
+  useEffect(() => { void loadUser() }, [loadUser])
+
+  useEffect(() => {
+    function handleSessionExpired() {
+      setUser(null)
+      setProjects([])
+      setProjectScopeId('')
+      setActiveOrganizationId('')
+      setActivePage('Overview')
+      sessionStorage.removeItem(ACTIVE_ORGANIZATION_KEY)
+    }
+    window.addEventListener('bsk-session-expired', handleSessionExpired)
+    return () => window.removeEventListener('bsk-session-expired', handleSessionExpired)
+  }, [])
+
+  const organizations = useMemo(() => {
+    if (!user) return []
+    const seen = new Map<string, string>()
+    user.role_assignments.forEach((assignment) => seen.set(assignment.organization.id, assignment.organization.name))
+    return [...seen].map(([id, name]) => ({ id, name }))
+  }, [user])
+  const permissions = useMemo(() => user ? permissionsFor(user, activeOrganizationId) : new Set<string>(), [user, activeOrganizationId])
+  const visibleNavigation = navigationGroups.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => item.permissions.some((permission) => permissions.has(permission))),
+  })).filter((group) => group.items.length > 0)
+  const organizationName = organizations.find((item) => item.id === activeOrganizationId)?.name ?? 'All assigned projects'
+  const allowedItems = visibleNavigation.flatMap((group) => group.items)
+  const activeItem = allowedItems.find((item) => item.label === activePage)
+  const page = activePage === 'Overview' || activeItem ? activePage : 'Overview'
+
+  // oxlint-disable-next-line react/set-state-in-effect -- The API request resolves before any project state is updated.
+  useEffect(() => {
+    if (!user || !permissions.has('projects-view')) return
+    const controller = new AbortController()
+    const query = activeOrganizationId ? `?organization=${encodeURIComponent(activeOrganizationId)}&page_size=100` : '?page_size=100'
+    apiList<ProjectSummary>(`/api/projects/${query}`, controller.signal)
+      .then((result) => { setWorkspaceError(''); setProjects(unwrapList(result)); setProjectScopeId(activeOrganizationId) })
+      .catch((cause: unknown) => {
+        if (!(cause instanceof DOMException && cause.name === 'AbortError')) {
+          setWorkspaceError(cause instanceof Error ? cause.message : 'Could not load projects.')
+          setProjectScopeId(activeOrganizationId)
+          setProjects([])
+        }
+      })
+    return () => controller.abort()
+  }, [user, activeOrganizationId, permissions])
+
+  const scopedProjects = useMemo(() => projectScopeId === activeOrganizationId && permissions.has('projects-view') ? projects : [], [projectScopeId, activeOrganizationId, permissions, projects])
+  const projectOptions = useMemo(() => scopedProjects.map(({ id, name, code, approved_budget }) => ({ id, name, code, approved_budget })), [scopedProjects])
+  const projectsLoading = Boolean(user && permissions.has('projects-view') && projectScopeId !== activeOrganizationId)
+
+  if (authLoading) return <main className="auth-loading">Connecting to BSK City…</main>
+  if (!user) return <LoginPage onAuthenticated={() => { setAuthLoading(true); void loadUser() }} />
 
   function navigateTo(page: string) {
-    setActivePage(page)
-    setIsSidebarOpen(false)
+    setActivePage(page); setIsSidebarOpen(false)
   }
+
+  async function signOut() {
+    try { await logout() } catch { /* Clear the local session if its refresh token has expired. */ }
+    setUser(null); setProjects([]); setProjectScopeId(''); setActiveOrganizationId(''); setActivePage('Overview')
+    sessionStorage.removeItem(ACTIVE_ORGANIZATION_KEY)
+  }
+
+  function changeOrganization(organizationId: string) {
+    setActiveOrganizationId(organizationId)
+    sessionStorage.setItem(ACTIVE_ORGANIZATION_KEY, organizationId)
+    setProjectScopeId('')
+    setProjects([])
+  }
+
+  const activeRoles = [...new Set(user.role_assignments
+    .filter((assignment) => assignment.organization.id === activeOrganizationId)
+    .map((assignment) => assignment.role.name))]
+  const activeRole = activeRoles.join(' · ') || 'User'
+  const canManageProjects = permissions.has('projects-manage')
+  const canViewOrganizationHierarchy = user.role_assignments.some((assignment) =>
+    assignment.organization.id === activeOrganizationId
+    && assignment.project_id === null
+    && assignment.permissions.includes('projects-view')
+  )
+  const canPlan = permissions.has('planning-view') || permissions.has('planning-manage')
+  const canViewSiteReports = permissions.has('site-reports-submit') || permissions.has('site-reports-review')
 
   return (
     <div className={`app-shell${isSidebarOpen ? ' sidebar-open' : ''}`}>
-      <button
-        aria-label="Close navigation"
-        aria-hidden={!isSidebarOpen}
-        className="sidebar-scrim"
-        disabled={!isSidebarOpen}
-        onClick={() => setIsSidebarOpen(false)}
-        tabIndex={isSidebarOpen ? 0 : -1}
-        type="button"
-      />
+      <button aria-label="Close navigation" aria-hidden={!isSidebarOpen} className="sidebar-scrim" disabled={!isSidebarOpen} onClick={() => setIsSidebarOpen(false)} tabIndex={isSidebarOpen ? 0 : -1} type="button" />
       <aside className="sidebar">
-        <div className="brand">
-          <div aria-hidden="true" className="brand-mark">
-            <span />
-            <span />
-            <span />
-          </div>
-          <div>
-            <strong>BSK CITY</strong>
-            <span>CONSTRUCTION OPERATIONS</span>
-          </div>
-        </div>
-
-        <div className="workspace-switcher">
-          <div className="workspace-avatar">B</div>
-          <div className="workspace-copy">
-            <span>WORKSPACE</span>
-            <strong>BSK City <em>DEMO</em></strong>
-          </div>
-          <Icon className="workspace-chevron" name="chevron-down" size={15} />
-        </div>
-
+        <div className="brand"><div aria-hidden="true" className="brand-mark"><span /><span /><span /></div><div><strong>BSK CITY</strong><span>CONSTRUCTION OPERATIONS</span></div></div>
+        <label className="workspace-switcher"><span className="workspace-avatar">B</span><span className="workspace-copy"><span>ORGANIZATION</span><strong>{organizationName}</strong></span>
+          {organizations.length > 1 && <select aria-label="Active organization" onChange={(event) => changeOrganization(event.target.value)} value={activeOrganizationId}>{organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select>}
+        </label>
         <nav aria-label="Main navigation" className="main-navigation">
-          {visibleNavigation.map((group) => (
-            <div className="navigation-group" key={group.label}>
-              <p className="navigation-label">{group.label}</p>
-              {group.items.map((item) => (
-                <button
-                  aria-current={activePage === item.label ? 'page' : undefined}
-                  className={`navigation-item${activePage === item.label ? ' active' : ''}`}
-                  key={item.id}
-                  onClick={() => navigateTo(item.label)}
-                  type="button"
-                >
-                  <Icon name={item.icon} size={18} />
-                  <span>{item.label}</span>
-                  {item.id === 'issues' && <span className="navigation-count">2</span>}
-                </button>
-              ))}
-            </div>
-          ))}
+          {visibleNavigation.map((group) => <div className="navigation-group" key={group.label}><p className="navigation-label">{group.label}</p>{group.items.map((item) => <button aria-current={page === item.label ? 'page' : undefined} className={`navigation-item${page === item.label ? ' active' : ''}`} key={item.id} onClick={() => navigateTo(item.label)} type="button"><Icon name={item.icon} size={18} /><span>{item.label}</span></button>)}</div>)}
         </nav>
-
-        <div className="sidebar-bottom">
-          <div className="sidebar-preview-note">
-            <span className="preview-dot" />
-            <div>
-              <strong>Preview workspace</strong>
-              <span>Sample data only</span>
-            </div>
-          </div>
-          <div className="account-card">
-            <div className="account-avatar">DU</div>
-            <div className="account-copy">
-              <strong>Demo User</strong>
-              <span>Navigation preview</span>
-            </div>
-          </div>
-        </div>
+        <div className="sidebar-bottom"><div className="account-card"><div className="account-avatar">{(user.first_name || user.username).slice(0, 1).toUpperCase()}</div><div className="account-copy"><strong>{user.first_name ? `${user.first_name} ${user.last_name}`.trim() : user.username}</strong><span>{activeRole}</span></div><button aria-label="Sign out" className="icon-button sign-out-button" onClick={() => void signOut()} title="Sign out" type="button"><Icon name="close" size={16} /></button></div></div>
       </aside>
 
       <div className="app-main">
         <header className="topbar">
-          <button
-            aria-expanded={isSidebarOpen}
-            aria-label={isSidebarOpen ? 'Close navigation menu' : 'Open navigation menu'}
-            className="mobile-menu-button icon-button"
-            onClick={() => setIsSidebarOpen((open) => !open)}
-            type="button"
-          >
-            <Icon name={isSidebarOpen ? 'close' : 'menu'} size={20} />
-          </button>
-          <div className="breadcrumbs">
-            <span>Workspace</span>
-            <Icon name="chevron-right" size={14} />
-            <strong>{activePage}</strong>
-          </div>
-          <div className="global-search">
-            <Icon name="search" size={17} />
-            <FormField
-              aria-label="Search sample projects"
-              className="search-input"
-              label="Search sample projects"
-              labelHidden
-              onChange={(event) => setSearchTerm(event.target.value)}
-              placeholder="Search sample projects"
-              type="search"
-              value={searchTerm}
-            />
-          </div>
-          <div className="topbar-right">
-            <span className="demo-pill"><span /> DEMO MODE</span>
-            <div className="topbar-divider" />
-            <span className="today-date">{todayLabel}</span>
-          </div>
+          <button aria-expanded={isSidebarOpen} aria-label={isSidebarOpen ? 'Close navigation menu' : 'Open navigation menu'} className="mobile-menu-button icon-button" onClick={() => setIsSidebarOpen((open) => !open)} type="button"><Icon name={isSidebarOpen ? 'close' : 'menu'} size={20} /></button>
+          <div className="breadcrumbs"><span>{organizationName}</span><Icon name="chevron-right" size={14} /><strong>{page}</strong></div>
+          <div className="global-search"><Icon name="search" size={17} /><input aria-label="Search projects" className="search-input" onChange={(event) => setSearchTerm(event.target.value)} placeholder="Search projects" type="search" value={searchTerm} /></div>
+          <div className="topbar-right"><span className="connected-pill"><span /> LIVE WORKSPACE</span><div className="topbar-divider" /><span className="today-date">{user.username}</span></div>
         </header>
-
         <main className="page-content">
-          {activePage === 'Overview' ? (
-            <OverviewDashboard
-              onNavigate={navigateTo}
-              searchTerm={searchTerm}
-            />
-          ) : activePage === 'Projects' ? (
-            <ProjectsPage searchTerm={searchTerm} />
-          ) : (
-            <section className="module-placeholder">
-              <div className="placeholder-icon"><Icon name="layers" size={24} /></div>
-              <span className="eyebrow">WORKSPACE MODULE</span>
-              <h1>{activePage}</h1>
-              <p>
-                This area will connect to its project workflow in a later phase.
-                No operational records are loaded in this preview.
-              </p>
-              <button className="button-secondary" onClick={() => navigateTo('Overview')} type="button">
-                <Icon name="overview" size={16} />
-                Return to overview
-              </button>
-            </section>
-          )}
-          <footer className="page-footer">
-            <span>BSK City Construction Operations</span>
-            <span>Interface preview · No live records</span>
-          </footer>
+          {organizationName === 'BSK City Demo Workspace' && <div className="demo-banner" role="note">
+            <div className="demo-banner-icon"><Icon name="alert" size={16} /></div>
+            <p><strong>Synthetic demo workspace</strong><span>All projects, users, and operational records shown here are fictional visualization data.</span></p>
+          </div>}
+          {page === 'Overview' ? <OverviewDashboard projects={scopedProjects} loading={projectsLoading} error={workspaceError} searchTerm={searchTerm} canPlan={canPlan} canViewSiteReports={canViewSiteReports} onNavigate={navigateTo} /> : null}
+          {page === 'Projects' ? <ProjectsWorkspacePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} canManage={canManageProjects} canPlan={canPlan} canViewOrganizationHierarchy={canViewOrganizationHierarchy} searchTerm={searchTerm} /> : null}
+          {page === 'Planning & Schedule' ? <PlanningPage key={activeOrganizationId} projects={projectOptions} canManage={permissions.has('planning-manage')} /> : null}
+          {page === 'Site Operations' ? <SiteOperationsPage key={activeOrganizationId} projects={projectOptions} canSubmit={permissions.has('site-reports-submit')} canReview={permissions.has('site-reports-review')} /> : null}
+          {page === 'Workforce' ? <WorkforcePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} canManage={permissions.has('workforce-manage')} /> : null}
+          {page === 'Contractors' ? <ContractorsPage key={activeOrganizationId} organizationId={activeOrganizationId} projects={projectOptions} userId={user.id} canManage={permissions.has('contractors-manage')} canSubmit={permissions.has('contractor-progress-submit')} /> : null}
+          {page === 'Inventory' ? <InventoryPage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} canManage={permissions.has('inventory-manage')} /> : null}
+          {page === 'Procurement' ? <ProcurementPage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} permissions={permissions} /> : null}
+          {page === 'Finance' ? <FinancePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} permissions={permissions} /> : null}
+          {!['Overview', 'Projects', 'Planning & Schedule', 'Site Operations', 'Workforce', 'Contractors', 'Inventory', 'Procurement', 'Finance'].includes(page) && <section className="module-placeholder"><div className="placeholder-icon"><Icon name="layers" size={24} /></div><span className="eyebrow">WORKFLOW INTEGRATION PENDING</span><h1>{page}</h1><p>This module’s backend is available, but its operational screens are not connected yet.</p><button className="button-secondary" onClick={() => navigateTo('Overview')} type="button"><Icon name="overview" size={16} />Return to overview</button></section>}
+          <footer className="page-footer"><span>BSK City Construction Operations</span><span>Signed in · {organizationName}</span></footer>
         </main>
       </div>
     </div>

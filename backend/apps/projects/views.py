@@ -576,6 +576,11 @@ class TaskDependencyViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet)
             if predecessor is None:
                 return None, None
             return predecessor.project.organization_id, predecessor.project_id
+        if self.action == "list":
+            project_id = self.request.query_params.get("project")
+            project = Project.objects.filter(pk=project_id).first()
+            if project is not None:
+                return project.organization_id, project.pk
         if getattr(self, "kwargs", {}).get("pk"):
             dependency = TaskDependency.objects.filter(
                 pk=self.kwargs["pk"]
@@ -1029,6 +1034,26 @@ class ProjectContractorViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewS
 
 class ProjectViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
     serializer_class = ProjectSerializer
+
+    def get_permission_scope(self):
+        if self.action == "list":
+            organization_id = self.request.query_params.get("organization")
+            if organization_id and not user_has_permission(
+                self.request.user,
+                "projects-view",
+                organization_id,
+            ):
+                project_id = RoleAssignment.objects.filter(
+                    user=self.request.user,
+                    organization_id=organization_id,
+                    organization__is_active=True,
+                    role__is_active=True,
+                    role__permissions__code="projects-view",
+                    project_id__isnull=False,
+                ).values_list("project_id", flat=True).first()
+                return organization_id, project_id
+            return organization_id, None
+        return super().get_permission_scope()
 
     def get_required_permission(self) -> str:
         if self.action == "schedule":

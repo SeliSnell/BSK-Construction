@@ -6,6 +6,8 @@ This document defines the delivery sequence for the approved architecture in `ar
 
 Implementation should proceed in milestones. A milestone is complete only after its data model, backend, frontend, permissions, tests, and user workflow are usable together.
 
+Frontend work is part of each domain phase, not a final build step. As each backend workflow is delivered, implement and connect its role-based screens to the live API, then validate the workflow end to end. Phase 7 is for stabilization and remaining integration coverage; it is not where operational screens first get built.
+
 ## Delivery Principles
 
 - Build foundation first and validate it before additional modules.
@@ -241,7 +243,7 @@ Implementation should proceed in milestones. A milestone is complete only after 
 
 1. Complete automated backend and API tests.
 2. Complete role, project, contractor, and financial permission tests.
-3. Complete frontend integration and workflow tests.
+3. Complete cross-phase frontend workflow tests and close any remaining API integration gaps.
 4. Validate file upload types, sizes, storage, and access.
 5. Test migrations and database constraints.
 6. Complete security review and dependency checks.

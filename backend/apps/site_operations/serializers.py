@@ -1,13 +1,26 @@
+from datetime import date, datetime
+from decimal import Decimal, ROUND_HALF_UP
+from pathlib import PurePosixPath
+
 from rest_framework import serializers
 
 from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils import timezone
 
-from apps.projects.models import Project, Task, WorkPackage
+from apps.inventory.models import MaterialAllocation
+from apps.projects.models import Project, ProjectContractor, Task, WorkPackage
+from apps.workforce.models import Worker
+from config.file_storage import store_uploaded_file, validate_uploaded_file
 
 from .models import (
     AttendanceRecord,
+    EquipmentUsage,
+    MaterialConsumption,
     SiteReport,
+    SiteReportAttachment,
     SiteReportActivity,
+    SiteObservation,
     WorkforceDeployment,
 )
 
@@ -78,9 +91,12 @@ class SiteReportSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"period_end": "Period end cannot be before period start."}
             )
-        if self.instance is not None and self.instance.status != SiteReport.Status.DRAFT:
+        if self.instance is not None and self.instance.status not in {
+            SiteReport.Status.DRAFT,
+            SiteReport.Status.RETURNED,
+        }:
             raise serializers.ValidationError(
-                {"status": "Submitted or reviewed reports cannot be edited."}
+                {"status": "Only draft or returned reports can be edited."}
             )
         return attrs
 
@@ -151,15 +167,44 @@ class WorkforceDeploymentSerializer(serializers.ModelSerializer):
     )
     user = serializers.PrimaryKeyRelatedField(
         queryset=get_user_model().objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
     )
+    worker = serializers.PrimaryKeyRelatedField(
+        queryset=Worker.objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
+    work_package = serializers.PrimaryKeyRelatedField(
+        queryset=WorkPackage.objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
+    task = serializers.PrimaryKeyRelatedField(
+        queryset=Task.objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
+    contractor_assignment = serializers.PrimaryKeyRelatedField(
+        queryset=ProjectContractor.objects.all(),
+        allow_null=True,
+        required=False,
+    )
+    assignee_display = serializers.ReadOnlyField()
 
     class Meta:
         model = WorkforceDeployment
+        validators = []
         fields = (
             "id",
             "project",
             "report",
             "user",
+            "worker",
+            "work_package",
+            "task",
+            "contractor_assignment",
+            "assignee_display",
             "role_title",
             "shift",
             "deployment_date",
@@ -167,32 +212,167 @@ class WorkforceDeploymentSerializer(serializers.ModelSerializer):
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "created_at", "updated_at")
+        read_only_fields = ("id", "assignee_display", "created_at", "updated_at")
 
     def validate(self, attrs):
         project = attrs.get("project", getattr(self.instance, "project", None))
         report = attrs.get("report", getattr(self.instance, "report", None))
-        if report is not None and report.project_id != getattr(project, "pk", None):
+        user = attrs.get("user", getattr(self.instance, "user", None))
+        worker = attrs.get("worker", getattr(self.instance, "worker", None))
+        work_package = attrs.get(
+            "work_package",
+            getattr(self.instance, "work_package", None),
+        )
+        task = attrs.get("task", getattr(self.instance, "task", None))
+        contractor_assignment = attrs.get(
+            "contractor_assignment",
+            getattr(self.instance, "contractor_assignment", None),
+        )
+        deployment_date = attrs.get(
+            "deployment_date",
+            getattr(self.instance, "deployment_date", None),
+        )
+
+        if (
+            self.instance is not None
+            and self.instance.report is not None
+            and self.instance.report.status != SiteReport.Status.DRAFT
+        ):
             raise serializers.ValidationError(
-                {"report": "Site report must belong to the selected project."}
+                {"report": "Workforce deployments cannot be changed after report submission."}
             )
+        if self.instance is not None and project != self.instance.project:
+            raise serializers.ValidationError(
+                {"project": "Workforce deployment project cannot be changed."}
+            )
+        if user is None and worker is None:
+            raise serializers.ValidationError(
+                {"user": "Specify either a user or a worker for the deployment."}
+            )
+        if user is not None and worker is not None:
+            raise serializers.ValidationError(
+                {"worker": "Specify either a user or a worker, not both."}
+            )
+        if worker is not None:
+            if worker.organization_id != getattr(project, "organization_id", None):
+                raise serializers.ValidationError(
+                    {"worker": "Worker must belong to the project organization."}
+                )
+            worker_changed = (
+                self.instance is None or self.instance.worker_id != worker.pk
+            )
+            if worker_changed and worker.status != Worker.Status.ACTIVE:
+                raise serializers.ValidationError(
+                    {"worker": "Only active workers can be deployed."}
+                )
+        if report is not None:
+            if report.project_id != getattr(project, "pk", None):
+                raise serializers.ValidationError(
+                    {"report": "Site report must belong to the selected project."}
+                )
+            if report.status != SiteReport.Status.DRAFT:
+                raise serializers.ValidationError(
+                    {"report": "Workforce deployments cannot be linked to submitted reports."}
+                )
+            if (
+                report.report_type == SiteReport.ReportType.DAILY
+                and deployment_date is not None
+                and report.report_date != deployment_date
+            ):
+                raise serializers.ValidationError(
+                    {"report": "Daily site report date must match deployment date."}
+                )
+            if (
+                report.report_type != SiteReport.ReportType.DAILY
+                and report.period_start is not None
+                and report.period_end is not None
+                and deployment_date is not None
+                and not (report.period_start <= deployment_date <= report.period_end)
+            ):
+                raise serializers.ValidationError(
+                    {"report": "Deployment date must fall within the report period."}
+                )
+        if (
+            work_package is not None
+            and work_package.project_id != getattr(project, "pk", None)
+        ):
+            raise serializers.ValidationError(
+                {"work_package": "Work package must belong to the selected project."}
+            )
+        if task is not None:
+            if task.project_id != getattr(project, "pk", None):
+                raise serializers.ValidationError(
+                    {"task": "Task must belong to the selected project."}
+                )
+            if (
+                work_package is not None
+                and task.work_package_id != work_package.pk
+            ):
+                raise serializers.ValidationError(
+                    {"task": "Task must belong to the selected work package."}
+                )
+        if (
+            contractor_assignment is not None
+            and contractor_assignment.project_id != getattr(project, "pk", None)
+        ):
+            raise serializers.ValidationError(
+                {
+                    "contractor_assignment": (
+                        "Contractor assignment must belong to the selected project."
+                    )
+                }
+            )
+        if project is not None and deployment_date is not None:
+            existing = WorkforceDeployment.objects.filter(
+                project=project,
+                deployment_date=deployment_date,
+            )
+            if self.instance is not None:
+                existing = existing.exclude(pk=self.instance.pk)
+            if user is not None and existing.filter(user=user).exists():
+                raise serializers.ValidationError(
+                    {
+                        "user": (
+                            "This user already has a deployment for this project and date."
+                        )
+                    }
+                )
+            if worker is not None and existing.filter(worker=worker).exists():
+                raise serializers.ValidationError(
+                    {
+                        "worker": (
+                            "This worker already has a deployment for this project and date."
+                        )
+                    }
+                )
         return attrs
 
 
 class AttendanceRecordSerializer(serializers.ModelSerializer):
     deployment = serializers.PrimaryKeyRelatedField(
-        queryset=WorkforceDeployment.objects.all(),
+        queryset=WorkforceDeployment.objects.select_related("project", "user", "worker"),
     )
     report = serializers.PrimaryKeyRelatedField(
         queryset=SiteReport.objects.all(),
+        allow_null=True,
+        required=False,
     )
+    attendance_date = serializers.DateField(required=False)
+    hours_worked = serializers.DecimalField(
+        max_digits=5,
+        decimal_places=2,
+        required=False,
+    )
+    assignee_display = serializers.ReadOnlyField(source="deployment.assignee_display")
 
     class Meta:
         model = AttendanceRecord
+        validators = []
         fields = (
             "id",
             "deployment",
             "report",
+            "assignee_display",
             "attendance_date",
             "status",
             "check_in",
@@ -205,6 +385,7 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
         )
         read_only_fields = (
             "id",
+            "assignee_display",
             "recorded_by",
             "created_at",
             "updated_at",
@@ -216,6 +397,18 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
             getattr(self.instance, "deployment", None),
         )
         report = attrs.get("report", getattr(self.instance, "report", None))
+        if (
+            self.instance is not None
+            and self.instance.report is not None
+            and self.instance.report.status != SiteReport.Status.DRAFT
+        ):
+            raise serializers.ValidationError(
+                {"report": "Attendance cannot be changed after report submission."}
+            )
+        if self.instance is not None and deployment != self.instance.deployment:
+            raise serializers.ValidationError(
+                {"deployment": "Attendance deployment cannot be changed."}
+            )
         if deployment is not None and report is not None:
             if deployment.project_id != report.project_id:
                 raise serializers.ValidationError(
@@ -225,11 +418,14 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"report": "Attendance report date must match deployment date."}
                 )
-            if self.instance is None:
-                if hasattr(report, "status") and report.status != SiteReport.Status.DRAFT:
-                    raise serializers.ValidationError(
-                        {"report": "Attendance cannot be added after report submission."}
-                    )
+            report_changed = self.instance is None or report != self.instance.report
+            if report_changed and hasattr(report, "status") and report.status != SiteReport.Status.DRAFT:
+                raise serializers.ValidationError(
+                    {"report": "Attendance cannot be added after report submission."}
+                )
+
+        if "attendance_date" not in attrs and self.instance is None and deployment is not None:
+            attrs["attendance_date"] = deployment.deployment_date
 
         attendance_date = attrs.get(
             "attendance_date",
@@ -246,12 +442,498 @@ class AttendanceRecordSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError(
                 {"check_out": "Check-out cannot be before check-in."}
             )
-        hours_worked = attrs.get(
-            "hours_worked",
-            getattr(self.instance, "hours_worked", 0),
+        if "hours_worked" in attrs:
+            if attrs["hours_worked"] < 0:
+                raise serializers.ValidationError(
+                    {"hours_worked": "Hours worked cannot be negative."}
+                )
+        elif check_in is not None and check_out is not None and (
+            self.instance is None or "check_in" in attrs or "check_out" in attrs
+        ):
+            duration_seconds = (
+                datetime.combine(date.min, check_out)
+                - datetime.combine(date.min, check_in)
+            ).total_seconds()
+            attrs["hours_worked"] = (
+                Decimal(str(duration_seconds)) / Decimal("3600")
+            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        elif self.instance is None:
+            attrs.setdefault("hours_worked", Decimal("0.00"))
+        if deployment is not None and attendance_date is not None:
+            existing = AttendanceRecord.objects.filter(
+                deployment=deployment,
+                attendance_date=attendance_date,
+            )
+            if self.instance is not None:
+                existing = existing.exclude(pk=self.instance.pk)
+            if report is not None:
+                if existing.filter(report=report).exists():
+                    raise serializers.ValidationError(
+                        {
+                            "report": (
+                                "Attendance for this deployment, report, and date already exists."
+                            )
+                        }
+                    )
+            elif existing.filter(report__isnull=True).exists():
+                raise serializers.ValidationError(
+                    {
+                        "attendance_date": (
+                            "Standalone attendance for this deployment and date already exists."
+                        )
+                    }
+                )
+        return attrs
+
+
+class EquipmentUsageSerializer(serializers.ModelSerializer):
+    project = serializers.PrimaryKeyRelatedField(
+        queryset=Project.objects.filter(is_active=True),
+    )
+    report = serializers.PrimaryKeyRelatedField(
+        queryset=SiteReport.objects.all(),
+        allow_null=True,
+        required=False,
+    )
+    operator = serializers.PrimaryKeyRelatedField(
+        queryset=get_user_model().objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
+
+    class Meta:
+        model = EquipmentUsage
+        fields = (
+            "id",
+            "project",
+            "report",
+            "equipment_name",
+            "equipment_identifier",
+            "usage_date",
+            "hours_used",
+            "operator",
+            "notes",
+            "recorded_by",
+            "created_at",
+            "updated_at",
         )
-        if hours_worked < 0:
+        read_only_fields = ("id", "recorded_by", "created_at", "updated_at")
+
+    def validate(self, attrs):
+        project = attrs.get("project", getattr(self.instance, "project", None))
+        report = attrs.get("report", getattr(self.instance, "report", None))
+        usage_date = attrs.get(
+            "usage_date",
+            getattr(self.instance, "usage_date", None),
+        )
+        hours_used = attrs.get(
+            "hours_used",
+            getattr(self.instance, "hours_used", None),
+        )
+        if (
+            self.instance is not None
+            and self.instance.report is not None
+            and self.instance.report.status != SiteReport.Status.DRAFT
+        ):
             raise serializers.ValidationError(
-                {"hours_worked": "Hours worked cannot be negative."}
+                {"report": "Equipment usage cannot be changed after report submission."}
+            )
+        if self.instance is not None and project != self.instance.project:
+            raise serializers.ValidationError(
+                {"project": "Equipment usage project cannot be changed."}
+            )
+        if report is not None:
+            if report.project_id != getattr(project, "pk", None):
+                raise serializers.ValidationError(
+                    {"report": "Site report must belong to the selected project."}
+                )
+            if report.report_date != usage_date:
+                raise serializers.ValidationError(
+                    {"report": "Site report date must match equipment usage date."}
+                )
+            if report.status != SiteReport.Status.DRAFT:
+                raise serializers.ValidationError(
+                    {"report": "Equipment usage cannot be changed after report submission."}
+                )
+        if hours_used is not None and hours_used < 0:
+            raise serializers.ValidationError(
+                {"hours_used": "Hours used cannot be negative."}
             )
         return attrs
+
+
+class MaterialConsumptionSerializer(serializers.ModelSerializer):
+    material_name = serializers.CharField(required=False)
+    unit = serializers.CharField(required=False)
+    project = serializers.PrimaryKeyRelatedField(
+        queryset=Project.objects.filter(is_active=True),
+    )
+    report = serializers.PrimaryKeyRelatedField(
+        queryset=SiteReport.objects.all(),
+        allow_null=True,
+        required=False,
+    )
+    work_package = serializers.PrimaryKeyRelatedField(
+        queryset=WorkPackage.objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
+    task = serializers.PrimaryKeyRelatedField(
+        queryset=Task.objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
+    allocation = serializers.PrimaryKeyRelatedField(
+        queryset=MaterialAllocation.objects.filter(remaining_quantity__gt=0).select_related("material", "project"),
+        allow_null=False,
+        required=False,
+    )
+    stock_movement = serializers.PrimaryKeyRelatedField(read_only=True)
+
+    class Meta:
+        model = MaterialConsumption
+        fields = (
+            "id",
+            "project",
+            "report",
+            "work_package",
+            "task",
+            "allocation",
+            "stock_movement",
+            "material_name",
+            "material_identifier",
+            "consumption_date",
+            "quantity",
+            "unit",
+            "notes",
+            "recorded_by",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "recorded_by", "created_at", "updated_at")
+
+    def validate(self, attrs):
+        project = attrs.get("project", getattr(self.instance, "project", None))
+        report = attrs.get("report", getattr(self.instance, "report", None))
+        work_package = attrs.get(
+            "work_package",
+            getattr(self.instance, "work_package", None),
+        )
+        task = attrs.get("task", getattr(self.instance, "task", None))
+        consumption_date = attrs.get(
+            "consumption_date",
+            getattr(self.instance, "consumption_date", None),
+        )
+        quantity = attrs.get(
+            "quantity",
+            getattr(self.instance, "quantity", None),
+        )
+
+        if (
+            self.instance is not None
+            and self.instance.allocation_id is not None
+        ):
+            raise serializers.ValidationError(
+                {"allocation": "Stock-linked consumption records are immutable."}
+            )
+        if (
+            self.instance is not None
+            and self.instance.report is not None
+            and self.instance.report.status != SiteReport.Status.DRAFT
+        ):
+            raise serializers.ValidationError(
+                {"report": "Material consumption cannot be changed after report submission."}
+            )
+        if self.instance is not None and project != self.instance.project:
+            raise serializers.ValidationError(
+                {"project": "Material consumption project cannot be changed."}
+            )
+        if report is not None:
+            if report.project_id != getattr(project, "pk", None):
+                raise serializers.ValidationError(
+                    {"report": "Site report must belong to the selected project."}
+                )
+            if report.report_date != consumption_date:
+                raise serializers.ValidationError(
+                    {"report": "Site report date must match material consumption date."}
+                )
+            if report.status != SiteReport.Status.DRAFT:
+                raise serializers.ValidationError(
+                    {"report": "Material consumption cannot be added after report submission."}
+                )
+        if work_package is not None and work_package.project_id != getattr(
+            project,
+            "pk",
+            None,
+        ):
+            raise serializers.ValidationError(
+                {"work_package": "Work package must belong to the selected project."}
+            )
+        if task is not None:
+            if task.project_id != getattr(project, "pk", None):
+                raise serializers.ValidationError(
+                    {"task": "Task must belong to the selected project."}
+                )
+            if (
+                work_package is not None
+                and task.work_package_id != work_package.pk
+            ):
+                raise serializers.ValidationError(
+                    {"task": "Task must belong to the selected work package."}
+                )
+        if quantity is not None and quantity <= 0:
+            raise serializers.ValidationError(
+                {"quantity": "Quantity must be greater than zero."}
+            )
+        allocation = attrs.get("allocation")
+        if self.instance is None and allocation is None:
+            raise serializers.ValidationError(
+                {"allocation": "Choose an available project material allocation."}
+            )
+        if allocation is not None:
+            if allocation.project_id != getattr(project, "pk", None):
+                raise serializers.ValidationError(
+                    {"allocation": "Allocation must belong to the selected project."}
+                )
+            if quantity is not None and quantity > allocation.remaining_quantity:
+                raise serializers.ValidationError(
+                    {"quantity": "Consumption exceeds the allocation quantity remaining."}
+                )
+            attrs["material_name"] = allocation.material.name
+            attrs["material_identifier"] = allocation.material.code
+            attrs["unit"] = allocation.material.unit_of_measure
+        return attrs
+
+
+class SiteReportAttachmentSerializer(serializers.ModelSerializer):
+    file = serializers.FileField(write_only=True)
+    report = serializers.PrimaryKeyRelatedField(
+        queryset=SiteReport.objects.all(),
+    )
+
+    class Meta:
+        model = SiteReportAttachment
+        fields = (
+            "id",
+            "report",
+            "kind",
+            "file",
+            "file_name",
+            "file_extension",
+            "file_size",
+            "description",
+            "uploaded_by",
+            "created_at",
+        )
+        read_only_fields = (
+            "id",
+            "file_name",
+            "file_extension",
+            "file_size",
+            "uploaded_by",
+            "created_at",
+        )
+
+    def validate_file(self, uploaded_file):
+        try:
+            validate_uploaded_file(uploaded_file)
+        except DjangoValidationError as error:
+            raise serializers.ValidationError(error.messages) from error
+        return uploaded_file
+
+    def validate(self, attrs):
+        report = attrs["report"]
+        if report.status != SiteReport.Status.DRAFT:
+            raise serializers.ValidationError(
+                {"report": "Attachments can only be added to draft reports."}
+            )
+        extension = validate_uploaded_file(attrs["file"])
+        if (
+            attrs["kind"] == SiteReportAttachment.Kind.PHOTO
+            and extension not in {".jpg", ".jpeg", ".png", ".webp"}
+        ):
+            raise serializers.ValidationError(
+                {"file": "Photographs must be JPEG, PNG, or WebP images."}
+            )
+        return attrs
+
+    def create(self, validated_data):
+        uploaded_file = validated_data.pop("file")
+        extension = validate_uploaded_file(uploaded_file)
+        original_name = PurePosixPath(
+            str(uploaded_file.name).replace("\\", "/")
+        ).name
+        if not original_name:
+            original_name = f"upload{extension}"
+        stem = PurePosixPath(original_name).stem
+        file_name = f"{stem[:255 - len(extension)]}{extension}"
+        validated_data.update(
+            {
+                "file_name": file_name,
+                "file_extension": extension,
+                "file_size": uploaded_file.size,
+                "storage_name": store_uploaded_file(uploaded_file),
+            }
+        )
+        return super().create(validated_data)
+
+
+class SiteObservationSerializer(serializers.ModelSerializer):
+    report = serializers.PrimaryKeyRelatedField(
+        queryset=SiteReport.objects.all(),
+    )
+    work_package = serializers.PrimaryKeyRelatedField(
+        queryset=WorkPackage.objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
+    task = serializers.PrimaryKeyRelatedField(
+        queryset=Task.objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
+    assigned_to = serializers.PrimaryKeyRelatedField(
+        queryset=get_user_model().objects.filter(is_active=True),
+        allow_null=True,
+        required=False,
+    )
+
+    class Meta:
+        model = SiteObservation
+        fields = (
+            "id",
+            "report",
+            "work_package",
+            "task",
+            "category",
+            "severity",
+            "status",
+            "title",
+            "description",
+            "location",
+            "assigned_to",
+            "due_date",
+            "resolution",
+            "resolved_at",
+            "reported_by",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = (
+            "id",
+            "resolved_at",
+            "reported_by",
+            "created_at",
+            "updated_at",
+        )
+
+    def validate(self, attrs):
+        report = attrs.get("report", getattr(self.instance, "report", None))
+        category = attrs.get(
+            "category",
+            getattr(self.instance, "category", None),
+        )
+        work_package = attrs.get(
+            "work_package",
+            getattr(self.instance, "work_package", None),
+        )
+        task = attrs.get("task", getattr(self.instance, "task", None))
+
+        if self.instance is None:
+            if report.status != SiteReport.Status.DRAFT:
+                raise serializers.ValidationError(
+                    {"report": "Observations can only be added to draft reports."}
+                )
+            if attrs.get("status", SiteObservation.Status.OPEN) != SiteObservation.Status.OPEN:
+                raise serializers.ValidationError(
+                    {"status": "New observations must start open."}
+                )
+        else:
+            if report != self.instance.report:
+                raise serializers.ValidationError(
+                    {"report": "An observation cannot be moved to another report."}
+                )
+            if category != self.instance.category:
+                raise serializers.ValidationError(
+                    {"category": "An observation category cannot be changed."}
+                )
+            if report.status != SiteReport.Status.DRAFT:
+                allowed_follow_up_fields = {
+                    "assigned_to",
+                    "due_date",
+                    "resolution",
+                    "status",
+                }
+                changed_fields = set(attrs)
+                if not changed_fields.issubset(allowed_follow_up_fields):
+                    raise serializers.ValidationError(
+                        {
+                            "report":
+                                "Submitted report observations only allow follow-up updates."
+                        }
+                    )
+
+        project_id = report.project_id if report is not None else None
+        if (
+            work_package is not None
+            and work_package.project_id != project_id
+        ):
+            raise serializers.ValidationError(
+                {"work_package": "Work package must belong to the report project."}
+            )
+        if task is not None:
+            if task.project_id != project_id:
+                raise serializers.ValidationError(
+                    {"task": "Task must belong to the report project."}
+                )
+            if (
+                work_package is not None
+                and task.work_package_id != work_package.pk
+            ):
+                raise serializers.ValidationError(
+                    {"task": "Task must belong to the selected work package."}
+                )
+
+        if self.instance is not None and "status" in attrs:
+            current_status = self.instance.status
+            new_status = attrs["status"]
+            allowed_transitions = {
+                SiteObservation.Status.OPEN: {
+                    SiteObservation.Status.IN_PROGRESS,
+                    SiteObservation.Status.RESOLVED,
+                },
+                SiteObservation.Status.IN_PROGRESS: {
+                    SiteObservation.Status.OPEN,
+                    SiteObservation.Status.RESOLVED,
+                },
+                SiteObservation.Status.RESOLVED: {
+                    SiteObservation.Status.IN_PROGRESS,
+                },
+            }
+            if new_status != current_status and new_status not in (
+                allowed_transitions.get(current_status, set())
+            ):
+                raise serializers.ValidationError(
+                    {"status": "This observation status transition is not allowed."}
+                )
+        if self.instance is not None:
+            effective_status = attrs.get("status", self.instance.status)
+            resolution = attrs.get("resolution", self.instance.resolution)
+            if (
+                effective_status == SiteObservation.Status.RESOLVED
+                and not resolution.strip()
+            ):
+                raise serializers.ValidationError(
+                    {"resolution": "A resolution is required to resolve an observation."}
+                )
+        return attrs
+
+    def update(self, instance, validated_data):
+        new_status = validated_data.get("status", instance.status)
+        if new_status != instance.status:
+            validated_data["resolved_at"] = (
+                timezone.now()
+                if new_status == SiteObservation.Status.RESOLVED
+                else None
+            )
+        return super().update(instance, validated_data)

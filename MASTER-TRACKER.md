@@ -6,9 +6,9 @@
 - **Architecture source of truth:** `architecture.md`
 - **Delivery source of truth:** `implementation-plan.md`
 - **Tracker purpose:** Record phase status, decisions, blockers, and implementation evidence
-- **Overall status:** Implementation In Progress
-- **Current phase:** Phase 3 - Site Operations
-- **Current task:** P3-03 Implement equipment usage
+- **Overall status:** Frontend-First Integration In Progress
+- **Current phase:** P4 - Workforce and procurement frontend/backend integration
+- **Current task:** FI-05 / P4-12 Wire procurement, inventory, stock, allocation, and consumption UI
 - **Implementation started:** Yes
 
 ## 2. How to Use This Tracker
@@ -30,6 +30,7 @@ Keep entries milestone-level. Record decisions and blockers here, but link detai
 ### Task Label Convention
 
 - Format: `P<phase>-<sequence>`, for example `P2-04`
+- `FI-<sequence>` = Frontend-first integration track
 - `P0` = Foundation Approval
 - `P1` = Product Foundation
 - `P2` = Core Project Management
@@ -46,6 +47,8 @@ Keep entries milestone-level. Record decisions and blockers here, but link detai
 
 Within a phase, task labels describe meaningful implementation milestones rather than isolated planning questions. P0 is one consolidated milestone covering all foundation decisions.
 
+The `FI` tasklist is the implementation queue for the new frontend-first delivery direction. Domain phase tasks remain the source for backend scope and completion evidence; `FI` tasks link that backend scope to a usable, permission-aware React workflow.
+
 Update the checkbox marker and the phase status together. Add a completed date or evidence to the relevant completion record when a phase is complete.
 
 ## 3. Master Workstream Status
@@ -55,11 +58,51 @@ Update the checkbox marker and the phase status together. Add a completed date o
 | P0 | Foundation approval | Complete | None | Architecture, MVP scope, assumptions, and sequence approved |
 | P1 | Product foundation | Complete | P0 | Working shell, infrastructure, authentication, RBAC, audit foundation, and setup documentation |
 | P2 | Core project management | Complete | P1 | Functional project hierarchy and project workspaces |
-| P3 | Site operations | In Progress | P2 | Daily/periodic site reporting with project traceability |
-| P4 | Workforce and procurement | Not Started | P2/P3 | Contractors, materials, purchasing, delivery, and inventory traceability |
-| P5 | Finance and approvals | Not Started | P2/P4 | Budgets, expenses, payments, approvals, and audit trails |
+| P3 | Site operations | Complete | P2 | Daily/periodic site reporting with project traceability |
+| P4 | Workforce and procurement | Complete | P2/P3 | Contractors, materials, purchasing, delivery, and inventory traceability |
+| P5 | Finance and approvals | In Progress | P2/P4 | Budgets, expenses, payments, approvals, and audit trails |
 | P6 | Governance and reporting | Not Started | P2/P3/P4/P5 | Issues, quality, documents, dashboards, and exports |
 | P7 | Stabilization and deployment | Not Started | P6 | Tested and deployed MVP |
+| FI | Frontend-first backend/API wiring | In Progress | Domain APIs as delivered | Permission-aware React workflows run end to end against live Django APIs |
+
+### Frontend-First Integration Tasklist
+
+Implement one complete phase at a time, following the live API contract, role permissions, and responsive workflow. A task is complete only when list/detail/create/update/action behavior is usable and verified where applicable; static mock data is not completion evidence.
+
+- [x] FI-01 Foundation shell, authentication, organization context, and permission-driven navigation
+- [x] FI-02 Projects, hierarchy, workspaces, planning, tasks, milestones, and schedule
+- [~] FI-03 Site reports, field evidence, submissions, reviews, workforce, and observations
+- [x] FI-04 Workforce records, deployments, contractors, assignments, and progress claims
+- [~] FI-05 Procurement, inventory, catalogue, stock, delivery, allocation, and consumption
+- [~] FI-06 Budgets, revisions, expenses, payments, approval definitions, decisions, and financial audit
+- [ ] FI-07 Issues, risks, quality, corrective actions, documents, versions, and live reports
+- [ ] FI-08 Responsive role-by-role end-to-end verification, UI states, and release polish
+
+**FI-01 evidence (2026-12-06):** Login, registration, `/api/auth/me/`, organization switching, permission-keyed navigation, account sign-out, session-expiry cleanup, and live project loading are connected. The active organization is persisted in the browser session, organization switches clear stale project data, unavailable pages fall back to Overview, and account role names are shown in the workspace shell. Broader role and mobile verification remain tracked under FI-08/P1-13/P7-13.
+
+**FI-02 evidence (2026-12-06):** Project register/create/detail, organization hierarchy, overview, planning work packages/tasks/dependencies/milestones, and live schedule/progress displays are connected. Verified project-scoped contractor access shows only its assigned project, hides organization hierarchy controls, and loads the project schedule without permission errors; the manager role retains all four projects, hierarchy tabs, and project-creation controls. Broader workspace actions remain outside this integration task.
+
+**FI-03 evidence:** Site report create/edit/submit/review and evidence attachment workflows are connected to live APIs. P3-11 completed mobile and cross-role verification; workforce and contractor/progress-claim wiring continues under FI-04.
+
+**FI-04 evidence (2026-12-06):** Verified manager contractor and assignment lookups with project/organization-scoped requests after restarting the stale frontend dev server; all returned 200 and contracts loaded without permission errors. The contractor role saw only its assigned road-project contract and own editable draft, then completed create/submit, manager return with feedback, contractor correction/resubmission, and manager approval. At 390px, the workforce register, deployments, and attendance tabs loaded live records; the deployment and attendance forms each created a visible record with no horizontal overflow. Restored the P3-11 report to submitted as `demo.engineer`. All 81 focused contractor/workforce backend tests, Django checks, migration drift check, frontend lint, and production build pass; lint retains three pre-existing warnings in ProjectsWorkspacePage and PlanningPage.
+
+**FI-05 evidence:** Procurement, catalogue, material requests, purchase workflows, deliveries, stock, allocations, and consumption screens are live where already integrated. End-to-end role and traceability UI verification remains outstanding.
+
+**FI-06 evidence:** Finance navigation and live finance screens exist, while P5 approval requests/decisions, financial summaries/audit history, and complete workflow verification remain unfinished.
+
+**Synthetic demo-data evidence (2026-12-06):** Added repeatable `seed_demo` Django command. It creates a `BSK City Demo Workspace` organization and five demo accounts (`demo.executive`, `demo.manager`, `demo.engineer`, `demo.procurement`, and `demo.finance`) using the local-only default password `Demo-Access-2026`. Seeded records include two developments, three phases, four project categories, four projects, work packages, tasks, milestones, site reports, workforce/contractor records, suppliers, catalogue materials, stock balances, budgets, expenses, and approval definitions. The frontend shows a synthetic-data banner for this organization. Verified by repeated command execution and live demo-manager API access; 4 projects are visible in the demo organization.
+
+**Execution order:**
+
+1. Complete FI-01 and FI-02 before adding unrelated modules.
+2. Complete and verify FI-03, FI-04, and FI-05 as one operational field-to-resource pass.
+3. Complete FI-06 including P5 missing backend approval and summary APIs.
+4. Build FI-07 only after P6 backend contracts are available.
+5. Finish FI-08 across the same representative role set used by P7 acceptance testing.
+
+### Frontend Integration Evidence
+
+**Frontend integration evidence (2026-12-06):** Replaced static preview data with API-backed authentication, project overview/register, planning, site reports, workforce, contractors, inventory, procurement, and finance screens. Restored the earlier four-panel dashboard layout and connected its portfolio, task progress, milestone, and site activity displays to live API records. Added opt-in local user registration with organization-role assignment; public Super Administrator assignment is excluded and contractor registration requires a project scope. Added finance and planning navigation. Focused contractor, inventory stock, and material-request tests passed (58 tests); focused signup/authentication tests passed (14 tests); live signup options return six selectable roles and the development organization. Django check, frontend lint, and build passed. FI-01 through FI-06 remain in progress pending broader workflow coverage and end-to-end role verification.
 
 ## 4. Implementation Checklist
 
@@ -90,6 +133,8 @@ Update the checkbox marker and the phase status together. Add a completed date o
 - [x] P1-09 Build application shell and design system
 - [x] P1-10 Configure migrations, test setup, and file handling
 - [x] P1-11 Document environment and setup commands
+- [x] P1-12 Wire authentication, organization context, and live navigation
+- [ ] P1-13 Verify shell and account workflows across initial roles
 
 **Status:** Complete
 
@@ -129,6 +174,15 @@ Update the checkbox marker and the phase status together. Add a completed date o
 - [x] P2-08 Implement project progress
 - [x] P2-09 Implement project activity history
 - [x] P2-10 Test project-level permissions
+- [x] P2-11 Wire project register, detail, workspace, and overview APIs
+- [x] P2-12 Wire planning, work package, task, milestone, and schedule UI
+- [x] P2-13 Verify project workflow and project-scope UI across roles
+
+**P2-11 evidence (2026-12-06):** Expanded the Projects screen with live development, development-phase, and project-category register tabs and permission-aware create workflows. Project detail now loads `/workspace/`, `/progress/`, and `/schedule/` records, showing hierarchy context, permission-keyed workspace modules, progress, milestones, and schedule counts. The overview remains live and organization-scoped. Focused project hierarchy/project-management tests passed: 47 tests. Django system check, frontend lint, and frontend production build passed.
+
+**P2-12 evidence (2026-12-06):** Rebuilt the Planning screen with live Schedule, Tasks, Work Packages, Dependencies, and Milestones tabs. Added create workflows for planning records and task dependencies, project selection for the live schedule, schedule summaries, task progress bars, relationship labels, lag values, and milestone cards. The demo seed now creates two task dependencies per project. A live demo-manager schedule payload verified 3 work packages, 3 tasks, 2 dependencies, and 1 milestone for each inspected project. 47 focused project-management/hierarchy tests pass, plus Django check and frontend lint/build.
+
+**P2-13 evidence (2026-12-06):** Verified the project-scoped contractor sees only Demo Internal Road Network, has no organization hierarchy tabs, and can open Planning & Schedule with 3 work packages, 3 tasks, 2 dependencies, and 1 milestone without permission errors. Verified the manager retains all four projects, hierarchy tabs, and the New project control. Restarted the frontend dev container so the browser loaded the current workspace source.
 
 **P2-10 evidence:** Exercised organization-wide and project-scoped role assignments across project detail, planning schedule, progress, activity, work-package, task, milestone, team, and contractor endpoints. Verified cross-project and cross-organization denial, project-specific schedule access for planning roles, audit-view separation, and inactive-role revocation. Separated schedule/activity queryset permissions from general project view access. Migration drift and Django checks pass; 48 focused permission tests and all 75 backend tests pass.
 
@@ -160,19 +214,39 @@ Update the checkbox marker and the phase status together. Add a completed date o
 
 - [x] P3-01 Implement daily and periodic site reports
 - [x] P3-02 Implement workforce deployment and attendance
-- [ ] P3-03 Implement equipment usage
-- [ ] P3-04 Implement material consumption
-- [ ] P3-05 Implement photographs and attachments
-- [ ] P3-06 Implement report submission and review
-- [ ] P3-07 Implement site issues and observations
-- [ ] P3-08 Build mobile-friendly field workflows
-- [ ] P3-09 Test attachment and report permissions
+- [x] P3-03 Implement equipment usage
+- [x] P3-04 Implement material consumption
+- [x] P3-05 Implement photographs and attachments
+- [x] P3-06 Implement report submission and review
+- [x] P3-07 Implement site issues and observations
+- [x] P3-08 Build mobile-friendly field workflows
+- [x] P3-09 Test attachment and report permissions
+- [x] P3-10 Wire site report create/edit/submit/review UI to live APIs
+- [x] P3-11 Wire attachments and complete mobile field/report review verification
+
+**P3-10 evidence (2026-12-06):** Scoped report-list requests to each accessible project, added reviewer comments and comment visibility, and aligned report updates to the API envelope. Returned reports can now be edited and resubmitted. Verified in the browser as `demo.engineer` and `demo.manager`: create, edit, submit, return with feedback, correct, resubmit, and approve a synthetic report. All 25 site-report tests pass; frontend build passes and lint reports 0 errors (3 existing warnings in Projects/Planning).
+
+**P3-11 evidence (2026-12-06):** Added authenticated attachment downloads and 204-response deletion support, with report-scoped upload, draft-only removal, and read-only evidence after submission. Verified in the browser at 390px mobile width: `demo.engineer` uploaded, downloaded, removed, and re-uploaded synthetic supporting evidence, then submitted the report; `demo.manager` could view and download the attachment and access review controls. The document width remained 375px with no horizontal overflow. All 25 focused site-report tests pass; frontend build passes; lint exits 0 with three existing warnings in Planning/Projects.
 
 **P3-01 evidence:** Added `SiteReport` and `SiteReportActivity` models with daily, weekly, monthly, and periodic types, project/work-package/task traceability, report status transitions, review fields, dates, weather/delay/observation summaries, and constraints. Added submit/review actions and project-scoped APIs with `site-reports-submit`/`site-reports-review` permissions. Migration `site_operations.0001_initial` is applied; migration drift and Django checks pass. 6 focused site-report tests and all 81 backend tests pass.
 
 **P3-02 evidence:** Added `WorkforceDeployment` and `AttendanceRecord` models tied to projects, site reports, users, shift/date details, and attendance status/check-in/check-out/hours. Added workforce-permission-scoped CRUD APIs, project/report/date consistency validation, audit events, and cross-project isolation tests. Migration `site_operations.0002_workforcedeployment_attendancerecord_and_more` is applied. Migration drift and Django checks pass; 10 focused site-report tests and all 85 backend tests pass.
 
-**Status:** In Progress
+**P3-03 evidence:** Added project-scoped `EquipmentUsage` records with optional same-project, same-day draft report and operator links, equipment label/identifier, operating hours, notes, and recorder attribution. Added `equipment-view`/`equipment-manage` permissions and default role grants, audited CRUD endpoints, report-state validation, and cross-project access tests. Migrations `accounts.0004_equipment_permissions` and `site_operations.0003_equipmentusage` are applied. Django checks and migration drift pass; 13 focused site-operations tests and all 88 backend tests pass.
+
+**P3-04 evidence:** Added project-scoped `MaterialConsumption` records with material name/identifier, positive quantity and unit, consumption date, optional work package/task, optional same-project same-day draft report, and recorder attribution. Added `materials-consumption-view`/`materials-consumption-manage` permissions and default role grants, audited CRUD endpoints, report/work-package/task consistency validation, and submitted-report locking. Site records do not change inventory balances; allocation and stock traceability remain Phase 4 work. Migrations `accounts.0005_material_consumption_permissions` and `site_operations.0004_materialconsumption` are applied. Django checks and migration drift pass; 17 focused site-operations tests and all 92 backend tests pass.
+
+**P3-05 evidence:** Added `SiteReportAttachment` for photographs and supporting documents with report ownership, uploader, description, file metadata, opaque storage name, and delete-time storage cleanup. Added multipart upload with shared size/signature validation and image-only photograph validation, plus report-scoped metadata and authorized download endpoints that do not expose storage paths or public URLs. Upload/delete is limited to draft reports; create/delete audit records are written. Migration `site_operations.0005_sitereportattachment` is applied. Django checks and migration drift pass; 25 focused site-report/file-storage tests and all 95 backend tests pass.
+
+**P3-06 evidence:** Report submission and review were implemented with P3-01: draft/returned reports can be submitted, submitted reports can be approved or returned, invalid transitions are rejected, and status changes are audited under separate submit/review permissions. The existing `test_submit_and_review_report_with_status_audit` covers submission, approval, reviewer attribution, and audit history. Reusing this completed workflow avoids duplicating report transition logic.
+
+**P3-07 evidence:** Added report-linked `SiteObservation` records for quality, safety, and site issues, with severity, optional work-package/task, assignee, due date, and resolution. Category-specific access uses the existing `quality-view/manage` and `issues-view/manage` grants, with project-level queryset scoping. Follow-up statuses support open, in progress, and resolved; resolving requires a note and is audited, and after report submission only follow-up fields remain editable. Migration `site_operations.0006_siteobservation` is applied. Django checks and migration drift pass; 23 focused site-report tests and all 98 backend tests pass.
+
+**P3-08 evidence:** Added a responsive, five-step field-report wizard and sample review queue to the frontend preview. The workflow supports report details, crew/equipment/material entries, observations, evidence file selection, review, and sample decisions, with clear notices that nothing is saved or sent to the API. Verified `npm run lint`, `npm run build`, and browser interactions at a 360px viewport, including resource/observation entries, file selection, report preview, review decision, and no horizontal page overflow. Offline synchronization remains deferred.
+
+**P3-09 evidence:** Expanded API tests for submit-versus-review report permissions, reviewer read-only access to attachments, denial of attachment list/detail/download/upload/delete for users without report permissions, and same-organization project-scoped report and attachment access. `tests.test_site_reports` passes all 24 tests.
+
+**Status:** Complete
 
 **Exit evidence:** Site report creation, review, evidence attachment, and management visibility.
 
@@ -180,34 +254,74 @@ Update the checkbox marker and the phase status together. Add a completed date o
 
 ### P4 - Workforce and Procurement
 
-- [ ] P4-01 Implement workforce records
-- [ ] P4-02 Implement contractors and assignments
-- [ ] P4-03 Implement attendance and labour deployment
-- [ ] P4-04 Implement supplier and material catalogue
-- [ ] P4-05 Implement material requests
-- [ ] P4-06 Implement purchase requests and orders
-- [ ] P4-07 Implement deliveries and goods received
-- [ ] P4-08 Implement stock locations and movements
-- [ ] P4-09 Implement project allocation and consumption
-- [ ] P4-10 Test procurement traceability and contractor restrictions
+- [x] P4-01 Implement workforce records
+- [x] P4-02 Implement contractors and assignments
+- [x] P4-03 Implement attendance and labour deployment
+- [x] P4-04 Implement supplier and material catalogue
+- [x] P4-05 Implement material requests
+- [x] P4-06 Implement purchase requests and orders
+- [x] P4-07 Implement deliveries and goods received
+- [x] P4-08 Implement stock locations and movements
+- [x] P4-09 Implement project allocation and consumption
+- [x] P4-10 Test procurement traceability and contractor restrictions
+- [x] P4-11 Wire workforce, contractors, and progress-claim UI
+- [~] P4-12 Wire procurement, inventory, stock, allocation, and consumption UI
+- [ ] P4-13 Verify end-to-end resource traceability and contractor restrictions in UI
 
-**Status:** Not Started
+**P4-01 evidence:** Added a new `workforce` Django app with the `Worker` model (organization-scoped, optional department, employee ID with per-org uniqueness, employment type, status, contact details, audit events). Added `workforce-view`/`workforce-manage` permission-scoped CRUD APIs at `GET/POST /api/workforce/workers/` and `GET/PUT/PATCH/DELETE /api/workforce/workers/{id}/`, with queryset scoping by org assignment, search/filter support (name, employee ID, job title, status, employment type, is_active), and cross-org isolation. Extended `WorkforceDeployment` with an optional `worker` FK so site records can reference workers who do not have system logins, with a `CheckConstraint` enforcing that at least one of `user` or `worker` is set. Migrations `workforce.0001_initial` and `site_operations.0007_workforcedeployment_worker` are applied. Django checks pass, migration drift is clean, and all 123 backend tests pass (24 new workforce tests).
 
-**Exit evidence:** End-to-end material-request, procurement, receipt, allocation, and consumption workflow.
+**P4-02 evidence:** Added a new `contractors` Django app with `Contract` and `ContractorProgressSubmission` models. `Contract` records formal procurement agreements against a `ProjectContractor` assignment: contract number (unique per assignment), type (lump sum/unit price/cost plus/time and materials/framework/other), GHS value, dates, status lifecycle (draft → active → suspended/completed/terminated → closed), and notes. `ContractorProgressSubmission` records periodic contractor progress claims: period dates, completion percentage (0–100), description, and a draft → submitted → approved/returned workflow with submit and review actions mirroring the site-report pattern. Both resources are project-scoped with `contracts-view`/`contractors-manage` permission guards, queryset isolation by org/project assignment, and audit events on all state changes. APIs at `GET/POST /api/contractors/contracts/` and `GET/POST /api/contractors/progress-submissions/` with filter support (project, assignment, status, contract type, contract, period). Migration `contractors.0001_initial` applied. Django checks pass, migration drift clean; 42 new contractor tests and all 165 backend tests pass.
+
+**P4-03 evidence:** Completed workforce deployment and attendance workflows for organization workers and system users. Deployments can be linked to a project, work package, task, contractor assignment, and draft site report; attendance supports standalone or report-linked records, status, check-in/out, calculated hours, notes, filtering, and aggregate summaries. Validation prevents duplicate deployments/attendance, invalid dates and times, inactive or cross-organization workers, mismatched project references, and edits after linked reports are submitted. APIs enforce organization/project-scoped workforce permissions and record audit events. Existing migrations cover the deployment/attendance schema and worker linkage. Docker validation passed: focused workforce/site-report suites (55 tests), full backend suite (172 tests), Django system checks, and `makemigrations --check --dry-run` (no changes detected).
+
+**P4-04 evidence:** Added organization-scoped suppliers in the `procurement` app and materials in `inventory`, with active/inactive status, optional unique organization-local codes, supplier contact details, material unit/category/description, default supplier, GHS unit cost, and reorder threshold. Added permission-scoped REST CRUD, filtering/search, same-organization supplier validation, database constraints, Django admin, and audit events. Stock quantities and locations remain for later Phase 4 tasks. Migrations `procurement.0001_initial`, `inventory.0001_initial`, and `inventory.0002_initial` were generated. Focused catalogue tests (8) and the full backend suite (180 tests) pass; Django system check is clean and migration drift check reports no changes.
+
+**P4-05 evidence:** Added `MaterialRequest` and `MaterialRequestLine` in the procurement app. Requests are project-scoped, attributable to the requester, optionally linked to a work package/task, and contain one or more catalogue material lines with positive quantities and historical material-name/unit snapshots. Requesters can save drafts, submit, edit returned requests, and resubmit; procurement managers can approve or return submitted requests with comments. APIs enforce project-scoped `materials-request`, `procurement-view`, and `procurement-manage` permissions, validate project/work-package/task and material organization consistency, prevent edits after submission, and audit creation and status transitions. Migration `procurement.0002_materialrequest_materialrequestline` generated. Focused request tests (8) and the full backend suite (188 tests) pass; Django checks are clean and migration drift check reports no changes.
+
+**P4-06 evidence:** Added purchase requests sourced one-to-one from approved material requests, with copied item quantities, material/unit snapshots, and catalogue cost estimates; submit/review transitions require separate submit and approval permissions. Added supplier-specific purchase orders created from approved purchase requests, with line prices and partial order quantities constrained so active orders cannot exceed approved quantities. APIs enforce project/organization scope, same-organization active suppliers, date and amount validation, audit events, and status transitions for submit/review/issue/cancel. Django admin registers purchase requests and orders. Migration `procurement.0003_purchaserequest_purchaseorder_purchaserequestline_and_more` generated. Focused purchase workflow tests (7) and the full backend suite (195 tests) pass; Django checks are clean and migration drift check reports no changes.
+
+**P4-07 evidence:** Added project-scoped delivery records against issued purchase orders, with delivery-note/date fields, accepted and rejected quantities per purchase-order line, partial delivery support, receiver and timestamp on confirmation, cancellation for drafts, scoped `goods-receive`/`procurement-manage` permissions, and audit events. Confirmed quantities cannot exceed ordered quantities; receipt confirmation does not update stock balances before P4-08. Registered delivery and receipt lines in Django admin and documented the API. Generated `procurement.0004_delivery_goodsreceivedline` and added the `goods-receive` permission migration. Five focused delivery tests pass; the full backend suite passes with 200 tests; Django checks are clean and migration drift check reports no changes.
+
+**P4-08 evidence:** Added organization/project-scoped stock locations, per-material/location balances, and immutable stock movement ledger entries. Confirmed deliveries now post accepted quantities to a selected location; rejected quantities remain outside stock. Added transactional transfers and reasoned positive/negative adjustments with source-balance checks, nonnegative database constraints, location/material organization checks, scoped inventory APIs, read-only balance and movement history endpoints, and admin views. Added migrations `inventory.0003_stocklocation_stockbalance_stockmovement_and_more` and `procurement.0005_delivery_stock_location`. Focused inventory and receipt integration tests (11) pass; the full backend suite passes with 206 tests; Django system checks are clean and migration drift check reports no changes.
+
+**P4-09 evidence:** Added project material allocations that transfer stock into a project-specific location, optionally trace back to an approved purchase-request line, and track remaining quantities. New site material-consumption records require an allocation, preserve catalogue material snapshots and project/report/work-package/task context, and post an immutable consumption movement that reduces both allocation remainder and stock balance transactionally. Linked consumption records cannot be edited or deleted. Added APIs, audit events, admin restrictions, and allocation/consumption tests. Added migrations `inventory.0004_materialallocation_and_more`, `inventory.0005_materialallocation_purchase_request_line`, and `site_operations.0009_materialconsumption_allocation_and_more`. Focused inventory/site-report suites (31 tests) pass; the full backend suite passes with 208 tests; Django checks are clean and migration drift reports no changes.
+
+**P4-10 evidence:** Added an end-to-end API test tracing one material from request and approvals through purchase request, order, partial goods receipt, project allocation, and stock-linked field consumption. Added contractor access tests proving a contractor sees only contracts within the assigned project and cannot access procurement, inventory, allocation, or consumption APIs. The traceability test exposed and fixed allocation purchase-request-line persistence; material name/unit inputs are now optional because they are snapshotted from the allocation. The focused procurement, inventory, site, and contractor suites pass (75 tests); Django system checks are clean. The full backend suite was not run for this task.
+
+**Status:** Complete
+
+**Exit evidence:** Material-request-to-consumption traceability validated end to end, receipts and movements update stock balances through the ledger, contractor access is project-restricted, and procurement request reviews enforce separate submit/review permissions.
 
 ### P5 - Finance and Approvals
 
-- [ ] P5-01 Implement project budgets and categories
-- [ ] P5-02 Implement budget revisions
-- [ ] P5-03 Implement expenses
-- [ ] P5-04 Implement payment requests
-- [ ] P5-05 Implement contractor payments
-- [ ] P5-06 Implement configurable approval definitions
+- [x] P5-01 Implement project budgets and categories
+- [x] P5-02 Implement budget revisions
+- [x] P5-03 Implement expenses
+- [x] P5-04 Implement payment requests
+- [x] P5-05 Implement contractor payments
+- [x] P5-06 Implement configurable approval definitions
 - [ ] P5-07 Implement approval requests and decisions
 - [ ] P5-08 Implement financial summaries and audit history
 - [ ] P5-09 Test financial permissions and amount calculations
+- [~] P5-10 Build finance frontend workflows and API integration
+- [ ] P5-11 Complete approval decisions and financial summary UI
+- [ ] P5-12 Verify finance workflow, GHS formatting, and financial-role restrictions
 
-**Status:** Not Started
+**P5-01 evidence:** Added the `finance` app with organization-scoped budget categories, one project budget per project, and category allocation lines. Budget amounts use GHS and must match the project’s approved budget; approval records an audit event and synchronizes the approved amount to the project. Focused finance tests cover category creation, organization scoping, budget allocation validation, approval, and audit history.
+
+**P5-02 evidence:** Added pending budget revision requests that capture the prior amount, revised amount, reason, requester, decision maker, and decision timestamp. A revision changes the active budget and project approved budget only after an authorized approval; duplicate pending revisions are rejected. Approval decisions are auditable.
+
+**P5-03 evidence:** Added project expenses with category and organization consistency checks, GHS amounts, incurred date, reference, draft/submitted/approved/rejected lifecycle, submit/approve/reject actions, and audit logging. Only drafts or rejected expenses can be edited. Approval rejects expenditure that would exceed the project's approved budget.
+
+**P5-04 evidence:** Added project payment requests with category, optional contract, payee, invoice reference, amount, request/due dates, and draft/submitted/approved/rejected/paid states. Submitters and approvers use distinct permissions; decisions are audited, approval reserves room under the approved project budget, and contractor requests cannot exceed contract value.
+
+**P5-05 evidence:** Added contractor payment records linked one-to-one to approved contractor payment requests, with contract, amount, payment date, reference, and recording user. Payments must match the approved request and contract, cannot exceed contract value, mark the request paid, and create immutable audit events.
+
+**P5-06 evidence:** Added organization-scoped approval definitions for budgets, revisions, expenses, and payment requests, with amount bands, approval level, active flag, and an existing permission code as the approver requirement. CRUD access requires `approvals-configure`; changes are audited.
+
+**Status:** In Progress
+
+**Validation:** `tests.test_finance` passes (5 tests); Django system check passes; `makemigrations --check --dry-run` reports no changes; finance migrations are applied to the development database. The full backend suite was not run.
 
 **Exit evidence:** Budget, approval, expense, and payment workflow with GHS formatting and audit history.
 
@@ -222,6 +336,8 @@ Update the checkbox marker and the phase status together. Add a completed date o
 - [ ] P6-07 Implement filters
 - [ ] P6-08 Implement PDF and Excel exports
 - [ ] P6-09 Verify synthetic demo-data labeling
+- [ ] P6-10 Build issue, risk, quality, corrective-action, document, and reporting UI
+- [ ] P6-11 Verify live dashboard/report filters, exports, and permission boundaries
 
 **Status:** Not Started
 
@@ -241,6 +357,7 @@ Update the checkbox marker and the phase status together. Add a completed date o
 - [ ] P7-10 Complete user acceptance testing
 - [ ] P7-11 Complete deployment documentation
 - [ ] P7-12 Deploy MVP
+- [ ] P7-13 Complete responsive cross-role frontend regression and release sign-off
 
 **Status:** Not Started
 
@@ -285,6 +402,7 @@ Record architectural decisions only after review.
 | TD-017 | Enforce current database grants for organization/project authorization | Adopted | Active role assignments and permission grants are checked server-side; project list filtering matches both organization and project scope. Department and record-ownership checks remain domain-specific follow-up work | Security |
 | TD-018 | Store audit events as append-only records | Adopted | Existing admin-managed organization/access-control changes are logged with actor, scope, action, entity, and changed field names; domain services explicitly record future status/approval actions without storing field values | Security |
 | TD-019 | Use Django's storage abstraction with local development media | Adopted | `FileSystemStorage` is the development default, Compose persists files in a shared volume, and generated names plus signature validation form the initial baseline; production provider and operational upload rules remain open | Engineering |
+| TD-020 | Use a frontend-first API integration queue | Adopted | Existing backend domains are aligned with permission-aware React workflows in phase order; backend scope remains governed by P1-P6, while `FI-01` to `FI-08` control end-to-end frontend delivery and verification | Engineering |
 
 ## 7. Open Business Decisions
 
@@ -351,6 +469,22 @@ Record architectural decisions only after review.
 | 2026-12-04 | Implementation | Built the application shell and design system | Responsive role-permission-keyed navigation preview, dashboard, sample project table, and shared UI states/styles pass lint/build and browser interaction checks | P1-09 complete |
 | 2026-12-04 | Implementation | Configured migrations, tests, and file handling | Django migration/test commands documented; signature-checked storage helper and persistent media volume validated; all 28 backend tests pass | P1-10 complete |
 | 2026-12-04 | Documentation | Documented environment and setup commands | Added root quickstart, environment reference, and aligned backend/frontend setup instructions; Compose config and Django check pass | P1-11 complete |
+| 2026-12-05 | Implementation | Implemented supplier and material catalogues | Added organization-scoped catalogue records, APIs, permissions, validation, audit, admin, and migrations; full backend suite passes with 180 tests | P4-04 complete |
+| 2026-12-05 | Implementation | Implemented material requests | Added project-scoped multi-item requests, draft/submit/review/return workflow, scoped permissions, traceability, audit, admin, and request API tests; full backend suite passes with 188 tests | P4-05 complete |
+| 2026-12-05 | Implementation | Implemented purchase requests and orders | Added material-request-linked purchase requests, separate submission/review permissions, supplier-specific purchase orders, quantity controls, audit, and workflow tests; full backend suite passes with 195 tests | P4-06 complete |
+| 2026-12-05 | Implementation | Implemented deliveries and goods received | Added delivery records and partial goods receipt lines against issued orders, scoped receipt confirmation, ordered-quantity controls, audit, and focused API tests; full backend suite passes with 200 tests | P4-07 complete |
+| 2026-12-05 | Implementation | Implemented stock locations and movements | Added scoped stock locations, stock balances, immutable receipt/transfer/adjustment movements, transactional quantity enforcement, and receipt-to-stock integration; full backend suite passes with 206 tests | P4-08 complete |
+| 2026-12-05 | Implementation | Implemented project allocation and consumption | Added project allocations, request-line traceability, stock-linked field consumption, allocation and balance decrement enforcement, and focused API coverage; full backend suite passes with 208 tests | P4-09 complete |
+| 2026-12-05 | Testing | Tested procurement traceability and contractor restrictions | End-to-end request-to-consumption trace passes; contractor project scope and procurement/inventory denials verified; 75 focused tests pass without running the full suite | P4-10 complete |
+| 2026-12-06 | Planning | Changed delivery direction to frontend-first backend/API wiring | Established `FI-01` through `FI-08` as the ordered implementation tasklist, from authentication and projects through field operations, resources, finance, governance, and cross-role verification | Frontend integration in progress |
+| 2026-12-06 | Implementation | Connected initial backend workflows to live frontend screens | Replaced preview project, planning, site, workforce, contractor, procurement, inventory, and finance sections with live API-backed React workflows; governance, documents, administration, reporting, and broader role verification remain | FI-01 through FI-06 in progress |
+| 2026-12-06 | Integration | Completed FI-01 foundation shell and account wiring | Added persisted organization context, stale-data reset on switching, session-expiry cleanup, active role display, and verified login/RBAC/registration tests plus frontend lint/build | FI-01 complete |
+| 2026-12-06 | Integration | Completed P2-11 project hierarchy and workspace wiring | Added live development, phase, category, project detail, workspace module, progress, and schedule UI against project APIs; 47 focused project tests pass | P2-11 complete |
+| 2026-12-06 | Integration | Completed P2-12 planning and schedule wiring | Added live Schedule, Tasks, Work Packages, Dependencies, and Milestones UI; demo dependencies verified through project schedule APIs; 47 project tests pass | P2-12 complete |
+| 2026-12-06 | Integration | Completed P2-13 cross-role project workflow verification | Confirmed contractor project scope and planning schedule visibility, and manager portfolio, hierarchy, and project-creation access | FI-02 complete |
+| 2026-12-06 | Demo Data | Added repeatable local visualization seed | Added `seed_demo` for demo organization/users/projects/hierarchy/planning/site/resource/finance records and a frontend synthetic-data banner; repeatable execution and 4-project live API visibility verified | Demo workspace ready |
+| 2026-12-06 | Integration | Completed P3-11 site evidence and mobile review wiring | Verified attachment upload, authenticated download, draft deletion, submitted-report read-only evidence, and manager review access at mobile width; focused tests, build, and lint pass | P3-11 complete; P4-11 next |
+| 2026-12-06 | Integration | Completed FI-04 workforce and contractor claims UI | Verified manager-scoped contractor APIs, contractor project/claim restrictions, full claim review lifecycle, and workforce register/deployment/attendance workflows at 390px; restored P3-11 report submission; focused tests, Django checks, migration drift, lint, and build pass | FI-04 complete; FI-05/P4-12 next |
 
 ## 10. Completion Record
 
@@ -362,7 +496,8 @@ Complete this section for each released milestone.
 | P1 - Product Foundation | 2026-12-04 | P1-01 backend, P1-02 frontend, P1-03 Compose, P1-04 data/worker services, P1-05 API response contract, P1-06 authentication, P1-07 scoped RBAC, P1-08 audit foundation, P1-09 application shell, P1-10 migrations/tests/file handling, and P1-11 setup documentation validated | — | Complete |
 | P2 - Core Project Management | 2026-12-04 | P2-01 through P2-10 hierarchy, project management, workspaces, planning, milestones, schedules, assignments, progress, audit activity, and project-level permission isolation validated | — | Complete |
 | P3 - Site Operations | — | P3-01 reports/activities and P3-02 workforce deployment/attendance validated | — | In Progress |
-| P4 - Workforce and Procurement | — | — | — | Not Started |
+| P4 - Workforce and Procurement | 2026-12-05 | P4-01 through P4-10 workforce, contractor, procurement, receipt, stock, allocation, consumption, end-to-end traceability, and contractor restrictions validated | — | Complete |
 | P5 - Finance and Approvals | — | — | — | Not Started |
 | P6 - Governance and Reporting | — | — | — | Not Started |
 | P7 - Stabilization and Deployment | — | — | — | Not Started |
+| FI - Frontend-First API Wiring | — | FI-01 foundation shell/auth, FI-02 projects/planning, FI-03 site operations, and FI-04 workforce/contractors complete; FI-05 procurement/inventory is current; FI-06 finance partially integrated; FI-07/FI-08 pending | — | In Progress |

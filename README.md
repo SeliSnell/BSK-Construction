@@ -31,13 +31,15 @@ Open:
 - Django admin: <http://localhost:8000/admin>
 - API route prefix: `http://localhost:8000/api/` (see the backend guide for available routes)
 
-Create a Django admin account when needed:
+Create the initial platform administrator when needed:
 
 ```powershell
 docker compose run --rm backend python manage.py createsuperuser
 ```
 
-The current frontend is a presentation preview with clearly labeled sample data; it is not connected to live BSK City records or frontend authentication.
+Before anyone can sign up, the administrator should create an active organization in Django admin at <http://localhost:8000/admin>. Local Compose enables public registration by default. The sign-in page then offers account creation for the seeded organization roles; Super Administrator accounts remain admin-provisioned. Set `ALLOW_PUBLIC_SIGNUP=false` to disable self-registration. New accounts receive the selected role in the selected organization immediately, so keep this setting enabled only in trusted development/test environments.
+
+The frontend signs in to live project and operational APIs. See [frontend/README.md](./frontend/README.md) for connected workflows and remaining placeholders.
 
 ## Environment configuration
 
@@ -57,16 +59,29 @@ These settings are not a production configuration. Do not use the example creden
 
 ## Migrations and tests
 
+## Local demo data
+
+For visual development and role-by-role UI verification, seed a synthetic organization with the Django management command:
+
+```powershell
+docker compose run --rm backend python manage.py seed_demo
+```
+
+The command is repeatable and creates the `BSK City Demo Workspace` organization, demo role accounts, projects, hierarchy records, planning records, site reports, workers, contractors, supplier/catalogue records, stock balances, budgets, and expenses.
+
+All seeded content is fictional and labeled `DEMO` or `Demo`. The default password for the demo accounts is `Demo-Access-2026`; override it with `--password <password>` if needed. Use only in local test environments.
+
 Run backend schema and test checks from the repository root:
 
 ```powershell
 docker compose run --rm backend python manage.py check
 docker compose run --rm backend python manage.py makemigrations --check --dry-run
 docker compose run --rm backend python manage.py migrate
-docker compose run --rm backend python manage.py test tests
+.\test.ps1 tests.test_inventory_stock
+.\test.ps1 -All
 ```
 
-The Django test runner creates an isolated database and applies migrations to it. Do not edit migrations that have already been applied; create a new migration for schema changes. See [backend/README.md](./backend/README.md) for backend, API, authentication, and upload details.
+Use named test modules or test methods for routine changes; run the full suite with `-All` at phase or release checkpoints. The helper requires an explicit target and will not default to all tests. The Django runner creates an isolated test database and applies migrations to it. Do not edit migrations that have already been applied; create a new migration for schema changes. See [backend/README.md](./backend/README.md) for focused test examples and backend details.
 
 ## Frontend checks
 
@@ -95,3 +110,12 @@ docker compose down
 ```
 
 The PostgreSQL and media volumes persist when the stack is stopped. Avoid `docker compose down --volumes` unless you intentionally want to permanently delete the local database and uploaded files.
+
+
+Organization: BSK City Demo Workspace
+Password for all demo accounts: Demo-Access-2026
+- demo.executive
+- demo.manager
+- demo.engineer
+- demo.procurement
+- demo.finance

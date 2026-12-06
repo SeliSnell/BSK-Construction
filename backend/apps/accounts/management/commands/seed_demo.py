@@ -1,0 +1,565 @@
+from datetime import time, timedelta
+from decimal import Decimal
+
+from django.contrib.auth import get_user_model
+from django.core.management.base import BaseCommand
+from django.db import transaction
+from django.utils import timezone
+
+from apps.accounts.models import Role, RoleAssignment
+from apps.contractors.models import Contract, ContractorProgressSubmission
+from apps.finance.models import (
+    ApprovalDefinition,
+    BudgetCategory,
+    Expense,
+    ProjectBudget,
+)
+from apps.inventory.models import Material, StockBalance, StockLocation
+from apps.organizations.models import Department, Organization
+from apps.procurement.models import Supplier
+from apps.projects.models import (
+    Contractor,
+    Development,
+    DevelopmentPhase,
+    Milestone,
+    Project,
+    ProjectCategory,
+    ProjectContractor,
+    ProjectTeamMember,
+    Task,
+    TaskDependency,
+    WorkPackage,
+)
+from apps.site_operations.models import (
+    AttendanceRecord,
+    SiteReport,
+    SiteReportActivity,
+    WorkforceDeployment,
+)
+from apps.workforce.models import Worker
+
+
+DEMO_PASSWORD = "Demo-Access-2026"
+
+
+class Command(BaseCommand):
+    help = "Creates or refreshes clearly labeled synthetic demo data for local visualization."
+
+    def add_arguments(self, parser):
+        parser.add_argument(
+            "--password",
+            default=DEMO_PASSWORD,
+            help="Password for demo accounts.",
+        )
+
+    @transaction.atomic
+    def handle(self, *args, **options):
+        password = options["password"]
+        today = timezone.localdate()
+
+        organization, _ = Organization.objects.update_or_create(
+            code="bsk-city-demo",
+            defaults={
+                "name": "BSK City Demo Workspace",
+                "description": "Synthetic visualization data. Not a verified BSK City operating record.",
+                "is_active": True,
+            },
+        )
+        Department.objects.update_or_create(
+            organization=organization,
+            code="demo-projects",
+            defaults={"name": "Demo Projects Department", "is_active": True},
+        )
+
+        users = {}
+        for username, role_code, first_name, last_name in (
+            ("demo.executive", "executive-management", "Executive", "Demo"),
+            ("demo.manager", "project-manager", "Project", "Manager"),
+            ("demo.engineer", "site-engineer-supervisor", "Site", "Engineer"),
+            ("demo.procurement", "procurement-officer", "Procurement", "Officer"),
+            ("demo.finance", "finance-officer", "Finance", "Officer"),
+        ):
+            user_model = get_user_model()
+            user, created = user_model.objects.update_or_create(
+                username=username,
+                defaults={
+                    "email": f"{username}@demo.bsk.local",
+                    "first_name": first_name,
+                    "last_name": last_name,
+                    "is_active": True,
+                },
+            )
+            if created:
+                user.set_password(password)
+            else:
+                user.set_password(password)
+            user.save()
+            role = Role.objects.get(code=role_code)
+            RoleAssignment.objects.update_or_create(
+                user=user,
+                role=role,
+                organization=organization,
+                project_id=None,
+            )
+            users[role_code] = user
+
+        development_specs = (
+            ("demo-phase-one", "Demo Phase 1 - Infrastructure", "Kpeve demo district"),
+            ("demo-phase-two", "Demo Phase 2 - Buildings", "Kpeve demo district"),
+        )
+        developments = {}
+        for code, name, location in development_specs:
+            developments[code], _ = Development.objects.update_or_create(
+                organization=organization,
+                code=code,
+                defaults={
+                    "name": name,
+                    "description": "Synthetic development record for UI visualization.",
+                    "location": location,
+                    "is_active": True,
+                },
+            )
+
+        phase_specs = (
+            (developments["demo-phase-one"], "demo-preconstruction", "Demo Pre-Construction", 1, "completed"),
+            (developments["demo-phase-one"], "demo-phase-one-active", "Demo Active Infrastructure", 2, "active"),
+            (developments["demo-phase-two"], "demo-building-works", "Demo Building Works", 1, "active"),
+        )
+        phases = {}
+        for development, code, name, sequence, status in phase_specs:
+            phases[code], _ = DevelopmentPhase.objects.update_or_create(
+                development=development,
+                code=code,
+                defaults={
+                    "name": name,
+                    "description": "Synthetic phase record.",
+                    "sequence": sequence,
+                    "start_date": today - timedelta(days=120),
+                    "end_date": today + timedelta(days=180),
+                    "status": status,
+                    "is_active": True,
+                },
+            )
+
+        category_specs = (
+            ("demo-road", "road-construction", "Demo Road Construction"),
+            ("demo-residential", "residential-construction", "Demo Residential Construction"),
+            ("demo-commercial", "commercial-construction", "Demo Commercial Construction"),
+            ("demo-utilities", "utilities", "Demo Utilities"),
+        )
+        categories = {}
+        for code, fallback_code, name in category_specs:
+            category = ProjectCategory.objects.filter(
+                organization=organization,
+                code=fallback_code,
+            ).first()
+            if category is None:
+                category, _ = ProjectCategory.objects.update_or_create(
+                    organization=organization,
+                    code=code,
+                    defaults={"name": name, "is_active": True},
+                )
+            categories[code] = category
+
+        project_specs = (
+            ("DEMO-RD-001", "Demo Internal Road Network", "demo-road", "demo-phase-one-active", "in_progress", "high", Decimal("480000.00"), 62),
+            ("DEMO-BLD-001", "Demo Residential Block A", "demo-residential", "demo-building-works", "in_progress", "critical", Decimal("920000.00"), 48),
+            ("DEMO-UTL-001", "Demo Water and Drainage Upgrade", "demo-utilities", "demo-phase-one-active", "at_risk", "high", Decimal("315000.00"), 35),
+            ("DEMO-COM-001", "Demo Community Commercial Hub", "demo-commercial", "demo-building-works", "planning", "medium", Decimal("650000.00"), 12),
+        )
+        projects = {}
+        for code, name, category_code, phase_code, status, priority, budget, progress in project_specs:
+            project, _ = Project.objects.update_or_create(
+                organization=organization,
+                code=code,
+                defaults={
+                    "development_phase": phases[phase_code],
+                    "category": categories[category_code],
+                    "name": name,
+                    "description": "Synthetic project record used only to demonstrate BSK construction workflows.",
+                    "objectives": "Visualize planning, site reporting, procurement, finance, and delivery.",
+                    "location": "Kpeve Demo Site",
+                    "project_manager": users["project-manager"],
+                    "start_date": today - timedelta(days=90),
+                    "planned_completion_date": today + timedelta(days=180),
+                    "status": status,
+                    "priority": priority,
+                    "approved_budget": budget,
+                    "is_active": True,
+                },
+            )
+            projects[code] = project
+            ProjectTeamMember.objects.update_or_create(
+                project=project,
+                user=users["project-manager"],
+                defaults={"role_title": "Demo Project Manager", "status": "active", "start_date": today - timedelta(days=90)},
+            )
+
+        for project_code, project in projects.items():
+            package_specs = (
+                ("WP-01", "Demo Site Preparation", 1, "completed"),
+                ("WP-02", "Demo Core Construction", 2, "in_progress"),
+                ("WP-03", "Demo Finishing and Handover", 3, "planned"),
+            )
+            for package_code_suffix, package_name, sequence, package_status in package_specs:
+                package, _ = WorkPackage.objects.update_or_create(
+                    project=project,
+                    code=f"{project_code}-{package_code_suffix}",
+                    defaults={
+                        "name": package_name,
+                        "description": "Synthetic work package for UI demonstration.",
+                        "sequence": sequence,
+                        "status": package_status,
+                        "start_date": today - timedelta(days=75 - (sequence * 15)),
+                        "planned_completion_date": today + timedelta(days=30 * sequence),
+                        "approved_budget": project.approved_budget / 3,
+                        "is_active": True,
+                    },
+                )
+                task, _ = Task.objects.update_or_create(
+                    project=project,
+                    work_package=package,
+                    code=f"{project_code}-{package_code_suffix}-TASK",
+                    defaults={
+                        "name": f"{package_name} Activity",
+                        "description": "Synthetic activity record.",
+                        "sequence": 1,
+                        "assigned_to": users["site-engineer-supervisor"],
+                        "status": "completed" if package_status == "completed" else "in_progress" if package_status == "in_progress" else "not_started",
+                        "priority": "high" if package_status == "in_progress" else "medium",
+                        "start_date": today - timedelta(days=30),
+                        "planned_completion_date": today + timedelta(days=30),
+                        "progress_percent": 100 if package_status == "completed" else 55 if package_status == "in_progress" else 0,
+                        "is_active": True,
+                    },
+                )
+            package_tasks = list(project.tasks.filter(is_active=True).order_by("work_package__sequence", "sequence"))
+            if len(package_tasks) >= 2:
+                TaskDependency.objects.update_or_create(
+                    predecessor=package_tasks[0],
+                    successor=package_tasks[1],
+                    defaults={
+                        "dependency_type": "finish_to_start",
+                        "lag_days": 0,
+                    },
+                )
+            if len(package_tasks) >= 3:
+                TaskDependency.objects.update_or_create(
+                    predecessor=package_tasks[1],
+                    successor=package_tasks[2],
+                    defaults={
+                        "dependency_type": "finish_to_start",
+                        "lag_days": 2,
+                    },
+                )
+
+            Milestone.objects.update_or_create(
+                project=project,
+                code=f"{project_code}-MILESTONE",
+                defaults={
+                    "work_package": project.work_packages.filter(sequence=2).first(),
+                    "name": f"{project.name} - Demo Control Milestone",
+                    "description": "Synthetic milestone for visualization.",
+                    "target_date": today + timedelta(days=45),
+                    "achieved_date": None,
+                    "status": "at_risk" if project.status == "at_risk" else "planned",
+                    "is_active": True,
+                },
+            )
+
+        for index, project in enumerate(projects.values()):
+            report_statuses = ("approved", "submitted", "draft")
+            report_status = report_statuses[index % len(report_statuses)]
+            report, _ = SiteReport.objects.update_or_create(
+                project=project,
+                report_type="daily",
+                report_date=today - timedelta(days=index),
+                defaults={
+                    "weather": "Clear, 30 degrees C",
+                    "work_summary": "Synthetic daily work summary for interface demonstration.",
+                    "work_in_progress": "Surveying, structural activity, and site coordination.",
+                    "challenges": "Monitor material movement and site access.",
+                    "delays": "No confirmed operational delay." if index != 2 else "Awaiting inspection confirmation.",
+                    "safety_observations": "PPE check and site housekeeping observed.",
+                    "quality_observations": "Quality inspection records pending formal review.",
+                    "supervisor_comment": "Synthetic demonstration report.",
+                    "status": report_status,
+                    "submitted_by": users["site-engineer-supervisor"],
+                    "submitted_at": timezone.now() if report_status != "draft" else None,
+                    "reviewed_by": users["project-manager"] if report_status == "approved" else None,
+                    "reviewed_at": timezone.now() if report_status == "approved" else None,
+                },
+            )
+            SiteReportActivity.objects.update_or_create(
+                report=report,
+                sequence=1,
+                defaults={
+                    "work_package": project.work_packages.first(),
+                    "description": "Demo field activity",
+                    "work_completed": "Preparatory and in-progress work completed.",
+                    "work_in_progress": "Ongoing construction activity.",
+                    "quantity": Decimal("1.00"),
+                    "unit": "lot",
+                },
+            )
+
+        for index, project in enumerate(projects.values(), start=1):
+            budget_category, _ = BudgetCategory.objects.update_or_create(
+                organization=organization,
+                code=f"demo-{index}",
+                defaults={"name": f"Demo Category {index}", "description": "Synthetic budget category.", "is_active": True},
+            )
+            budget, _ = ProjectBudget.objects.update_or_create(
+                project=project,
+                defaults={
+                    "original_amount": project.approved_budget,
+                    "current_amount": project.approved_budget,
+                    "currency": "GHS",
+                    "status": "approved",
+                    "notes": "Synthetic approved budget.",
+                    "created_by": users["finance-officer"],
+                },
+            )
+            Expense.objects.update_or_create(
+                project=project,
+                reference=f"DEMO-EXP-{index:03}",
+                defaults={
+                    "category": budget_category,
+                    "description": "Synthetic project expense",
+                    "amount": (project.approved_budget * Decimal("0.08")).quantize(Decimal("0.01")),
+                    "incurred_on": today - timedelta(days=10 * index),
+                    "status": "approved",
+                    "created_by": users["finance-officer"],
+                    "reviewed_by": users["project-manager"],
+                },
+            )
+            ApprovalDefinition.objects.update_or_create(
+                organization=organization,
+                record_type="expense",
+                name=f"Demo expense approval {index}",
+                defaults={
+                    "minimum_amount": Decimal("0"),
+                    "maximum_amount": None,
+                    "approver_permission": "payments-approve",
+                    "approval_level": 1,
+                    "is_active": True,
+                    "created_by": users["finance-officer"],
+                },
+            )
+
+        supplier, _ = Supplier.objects.update_or_create(
+            organization=organization,
+            code="DEMO-SUP-001",
+            defaults={
+                "name": "Demo Construction Supplies Ltd",
+                "contact_person": "Demo Supplier",
+                "email": "supplies@demo.bsk.local",
+                "phone": "+233 000 000 000",
+                "status": "active",
+            },
+        )
+        warehouse, _ = StockLocation.objects.update_or_create(
+            organization=organization,
+            code="DEMO-WH-001",
+            defaults={"name": "Demo Central Warehouse", "location_type": "warehouse", "address": "Synthetic warehouse location", "is_active": True},
+        )
+        for code, name, unit, category, quantity, cost in (
+            ("DEMO-CEM", "Demo Cement", "bag", "Concrete", 420, Decimal("95.00")),
+            ("DEMO-RBS", "Demo Reinforcement Bar", "length", "Steel", 260, Decimal("180.00")),
+            ("DEMO-BLK", "Demo Blocks", "piece", "Masonry", 9000, Decimal("4.50")),
+        ):
+            material, _ = Material.objects.update_or_create(
+                organization=organization,
+                code=code,
+                defaults={
+                    "supplier": supplier,
+                    "name": name,
+                    "category": category,
+                    "description": "Synthetic catalogue material.",
+                    "unit_of_measure": unit,
+                    "unit_cost": cost,
+                    "reorder_threshold": Decimal("50"),
+                    "status": "active",
+                },
+            )
+            StockBalance.objects.update_or_create(
+                location=warehouse,
+                material=material,
+                defaults={"quantity_on_hand": Decimal(str(quantity))},
+            )
+
+        for index, project in enumerate(projects.values(), start=1):
+            worker, _ = Worker.objects.update_or_create(
+                organization=organization,
+                employee_id=f"DEMO-WKR-{index:03}",
+                defaults={
+                    "department": Department.objects.filter(organization=organization).first(),
+                    "first_name": f"Worker",
+                    "last_name": f"{index}",
+                    "job_title": "Demo Construction Worker",
+                    "employment_type": "contract",
+                    "status": "active",
+                    "is_active": True,
+                    "notes": "Synthetic visualization worker.",
+                },
+            )
+            deployment_date = today - timedelta(days=1)
+            deployment, _ = WorkforceDeployment.objects.update_or_create(
+                project=project,
+                worker=worker,
+                deployment_date=deployment_date,
+                defaults={
+                    "user": None,
+                    "report": None,
+                    "role_title": worker.job_title,
+                    "shift": "Day",
+                    "notes": "Synthetic crew deployment for visualization.",
+                },
+            )
+            AttendanceRecord.objects.update_or_create(
+                deployment=deployment,
+                report=None,
+                attendance_date=deployment_date,
+                defaults={
+                    "status": AttendanceRecord.Status.PRESENT,
+                    "check_in": time(7, 30),
+                    "check_out": time(16, 0),
+                    "hours_worked": Decimal("8.50"),
+                    "notes": "Synthetic attendance record for visualization.",
+                    "recorded_by": users["project-manager"],
+                },
+            )
+            contractor, _ = Contractor.objects.update_or_create(
+                organization=organization,
+                code=f"DEMO-CON-{index:03}",
+                defaults={
+                    "name": f"Demo Contractor {index}",
+                    "description": "Synthetic contractor organization.",
+                    "contact_name": "Demo Representative",
+                    "is_active": True,
+                },
+            )
+            assignment, _ = ProjectContractor.objects.update_or_create(
+                project=project,
+                contractor=contractor,
+                defaults={
+                    "role_title": "Demo Works Contractor",
+                    "scope_of_work": "Synthetic assigned construction work.",
+                    "start_date": today - timedelta(days=60),
+                    "end_date": today + timedelta(days=120),
+                    "status": "active",
+                },
+            )
+            contract, _ = Contract.objects.update_or_create(
+                assignment=assignment,
+                contract_number=f"DEMO-CTR-{index:03}",
+                defaults={
+                    "contract_type": "lump_sum",
+                    "description": "Synthetic contract for interface demonstration.",
+                    "value": (project.approved_budget * Decimal("0.35")).quantize(Decimal("0.01")),
+                    "start_date": today - timedelta(days=60),
+                    "end_date": today + timedelta(days=120),
+                    "status": "active",
+                },
+            )
+            progress_status = {
+                1: ContractorProgressSubmission.Status.APPROVED,
+                2: ContractorProgressSubmission.Status.SUBMITTED,
+                3: ContractorProgressSubmission.Status.RETURNED,
+            }.get(index, ContractorProgressSubmission.Status.DRAFT)
+            ContractorProgressSubmission.objects.update_or_create(
+                contract=contract,
+                period_start=today - timedelta(days=14),
+                period_end=today - timedelta(days=7),
+                defaults={
+                    "completion_percent": Decimal(str(index * 10)),
+                    "description": "Synthetic contractor progress claim for visualization.",
+                    "created_by": users["project-manager"],
+                    "status": progress_status,
+                    "submitted_by": (
+                        None
+                        if progress_status == ContractorProgressSubmission.Status.DRAFT
+                        else users["project-manager"]
+                    ),
+                    "submitted_at": (
+                        None
+                        if progress_status == ContractorProgressSubmission.Status.DRAFT
+                        else timezone.now()
+                    ),
+                    "reviewed_by": (
+                        users["project-manager"]
+                        if progress_status
+                        in {
+                            ContractorProgressSubmission.Status.APPROVED,
+                            ContractorProgressSubmission.Status.RETURNED,
+                        }
+                        else None
+                    ),
+                    "reviewed_at": (
+                        timezone.now()
+                        if progress_status
+                        in {
+                            ContractorProgressSubmission.Status.APPROVED,
+                            ContractorProgressSubmission.Status.RETURNED,
+                        }
+                        else None
+                    ),
+                    "reviewer_comment": (
+                        "Synthetic reviewer feedback for the returned claim."
+                        if progress_status == ContractorProgressSubmission.Status.RETURNED
+                        else ""
+                    ),
+                },
+            )
+
+        contractor_user, _ = get_user_model().objects.update_or_create(
+            username="demo.contractor",
+            defaults={
+                "email": "demo.contractor@demo.bsk.local",
+                "first_name": "Demo",
+                "last_name": "Contractor",
+                "is_active": True,
+            },
+        )
+        contractor_user.set_password(password)
+        contractor_user.save()
+        RoleAssignment.objects.update_or_create(
+            user=contractor_user,
+            role=Role.objects.get(code="contractor-subcontractor"),
+            organization=organization,
+            project_id=projects["DEMO-RD-001"].pk,
+        )
+        road_contract = Contract.objects.get(
+            assignment__project=projects["DEMO-RD-001"],
+        )
+        ContractorProgressSubmission.objects.update_or_create(
+            contract=road_contract,
+            period_start=today - timedelta(days=6),
+            period_end=today - timedelta(days=1),
+            defaults={
+                "completion_percent": Decimal("25.00"),
+                "description": "Synthetic roadworks progress claim ready for contractor submission.",
+                "created_by": contractor_user,
+                "status": ContractorProgressSubmission.Status.DRAFT,
+                "submitted_by": None,
+                "submitted_at": None,
+                "reviewed_by": None,
+                "reviewed_at": None,
+                "reviewer_comment": "",
+            },
+        )
+
+        self.stdout.write(self.style.SUCCESS(
+            "Demo data ready. Sign in with one of these synthetic accounts:"
+        ))
+        self.stdout.write("Organization: BSK City Demo Workspace")
+        self.stdout.write(f"Password for all demo accounts: {password}")
+        for username in (
+            "demo.executive",
+            "demo.manager",
+            "demo.engineer",
+            "demo.procurement",
+            "demo.finance",
+            "demo.contractor",
+        ):
+            self.stdout.write(f"- {username}")

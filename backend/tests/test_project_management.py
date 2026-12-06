@@ -333,6 +333,103 @@ class ProjectManagementAPITests(TestCase):
         self.assertEqual(progress.status_code, 403)
         self.assertEqual(detail.status_code, 403)
 
+    def test_project_scoped_user_can_list_only_assigned_project_and_planning_records(self):
+        project = Project.objects.create(
+            organization=self.organization,
+            development_phase=self.phase,
+            category=self.category,
+            name="Assigned Project",
+            code="assigned-project",
+        )
+        other_project = Project.objects.create(
+            organization=self.organization,
+            development_phase=self.phase,
+            category=self.category,
+            name="Unassigned Project",
+            code="unassigned-project",
+        )
+        package = WorkPackage.objects.create(
+            project=project,
+            name="Assigned Package",
+            code="assigned-package",
+            sequence=1,
+        )
+        predecessor = Task.objects.create(
+            project=project,
+            work_package=package,
+            name="Assigned Predecessor",
+            code="assigned-predecessor",
+            sequence=1,
+        )
+        successor = Task.objects.create(
+            project=project,
+            work_package=package,
+            name="Assigned Successor",
+            code="assigned-successor",
+            sequence=2,
+        )
+        TaskDependency.objects.create(
+            predecessor=predecessor,
+            successor=successor,
+        )
+        Milestone.objects.create(
+            project=project,
+            name="Assigned Milestone",
+            code="assigned-milestone",
+            target_date="2027-06-01",
+        )
+        WorkPackage.objects.create(
+            project=other_project,
+            name="Other Package",
+            code="other-package",
+            sequence=1,
+        )
+
+        scoped_user = get_user_model().objects.create_user(
+            username="project-scoped-list-user",
+            password="Strong-Password-2026!",
+        )
+        scoped_role = Role.objects.create(
+            code="project-scoped-list-role",
+            name="Project Scoped List Role",
+        )
+        scoped_role.permissions.add(
+            AccessPermission.objects.get(code="projects-view"),
+            AccessPermission.objects.get(code="planning-view"),
+        )
+        RoleAssignment.objects.create(
+            user=scoped_user,
+            role=scoped_role,
+            organization=self.organization,
+            project_id=project.pk,
+        )
+        self.client.force_authenticate(scoped_user)
+
+        project_list = self.client.get(
+            f"/api/projects/?organization={self.organization.pk}",
+        )
+        self.assertEqual(project_list.status_code, 200)
+        self.assertEqual(
+            [row["id"] for row in project_list.data["data"]["results"]],
+            [str(project.pk)],
+        )
+        endpoint_counts = {
+            "work-packages": 1,
+            "tasks": 2,
+            "task-dependencies": 1,
+            "milestones": 1,
+        }
+        for endpoint, expected_count in endpoint_counts.items():
+            with self.subTest(endpoint=endpoint):
+                response = self.client.get(
+                    f"/api/projects/{endpoint}/?project={project.pk}",
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data["data"]["count"], expected_count)
+
+        denied = self.client.get(f"/api/projects/{other_project.pk}/")
+        self.assertEqual(denied.status_code, 403)
+
     def test_inactive_project_role_assignment_revokes_project_access(self):
         project = Project.objects.create(
             organization=self.organization,
