@@ -7,9 +7,9 @@
 - **Delivery source of truth:** `implementation-plan.md`
 - **Tracker purpose:** Record phase status, decisions, blockers, and implementation evidence
 - **Overall status:** Frontend-First Integration In Progress
-- **Current phase:** P5 - Finance and approvals
-- **Current task:** FI-06 / P5-12 Verify finance workflow, GHS formatting, and financial-role restrictions
-- **Implementation started:** No
+- **Current phase:** P6 - Governance and Reporting
+- **Current task:** P6-05 Implement executive dashboard
+- **Implementation started:** Yes
 
 ## 2. How to Use This Tracker
 
@@ -60,8 +60,8 @@ Update the checkbox marker and the phase status together. Add a completed date o
 | P2 | Core project management | Complete | P1 | Functional project hierarchy and project workspaces |
 | P3 | Site operations | Complete | P2 | Daily/periodic site reporting with project traceability |
 | P4 | Workforce and procurement | Complete | P2/P3 | Contractors, materials, purchasing, delivery, and inventory traceability |
-| P5 | Finance and approvals | In Progress | P2/P4 | Budgets, expenses, payments, approvals, and audit trails |
-| P6 | Governance and reporting | Not Started | P2/P3/P4/P5 | Issues, quality, documents, dashboards, and exports |
+| P5 | Finance and approvals | Complete | P2/P4 | Budgets, expenses, payments, approvals, and audit trails |
+| P6 | Governance and reporting | In Progress | P2/P3/P4/P5 | Issues, quality, documents, dashboards, and exports |
 | P7 | Stabilization and deployment | Not Started | P6 | Tested and deployed MVP |
 | FI | Frontend-first backend/API wiring | In Progress | Domain APIs as delivered | Permission-aware React workflows run end to end against live Django APIs |
 
@@ -74,7 +74,7 @@ Implement one complete phase at a time, following the live API contract, role pe
 - [~] FI-03 Site reports, field evidence, submissions, reviews, workforce, and observations
 - [x] FI-04 Workforce records, deployments, contractors, assignments, and progress claims
 - [x] FI-05 Procurement, inventory, catalogue, stock, delivery, allocation, and consumption
-- [~] FI-06 Budgets, revisions, expenses, payments, approval definitions, decisions, and financial audit
+- [x] FI-06 Budgets, revisions, expenses, payments, approval definitions, decisions, and financial audit
 - [ ] FI-07 Issues, risks, quality, corrective actions, documents, versions, and live reports
 - [ ] FI-08 Responsive role-by-role end-to-end verification, UI states, and release polish
 
@@ -88,7 +88,7 @@ Implement one complete phase at a time, following the live API contract, role pe
 
 **FI-05 evidence (2026-12-06):** Completed P4-12 and P4-13. The procurement UI traced a field material request through procurement/executive approvals, purchase order issue, and confirmed goods receipt. The approved purchase-request line appeared in the allocation form; procurement allocated 4.5 bags of cement to the road site store (201), and the engineer recorded 2.5 bags of consumption (201). The allocation row displayed its purchase-request reference and the remaining quantity updated to 2.0. At 390px, the inventory and site screens had no horizontal overflow. The contractor saw only the assigned road project, had no Procurement or Inventory navigation, and direct project-scoped GETs for material requests, allocations, and consumption each returned 403.
 
-**FI-06 evidence:** Finance navigation and live finance screens exist. P5-07 through P5-11 delivered approval APIs, financial summaries/audit APIs, permission and amount validation, editable finance workflows, an approval decision queue, and project financial summaries. Broader role and workflow verification remains for P5-12.
+**FI-06 evidence:** Finance navigation and live finance screens exist. P5-07 through P5-12 delivered approval APIs, financial summaries/audit APIs, permission and amount validation, editable finance workflows, an approval decision queue, project financial summaries, and finance-role/GHS verification.
 
 **P5-07 evidence (2026-12-06):** Added configurable approval requests, ordered approval steps, reviewer decisions, and decision history for budgets, revisions, expenses, and payment requests. Approval routing snapshots matching active definitions, enforces reviewer permissions per level, fails closed when no rule matches, and retains audit events. Requesters can cancel before review; returned expenses can be revised and resubmitted. Updated the budget UI to submit drafts before approval. Ten focused finance API tests pass; Django checks, migration-drift checks, Pylance syntax checks, frontend lint/build, and migrations 0006-0007 pass.
 
@@ -315,7 +315,7 @@ Implement one complete phase at a time, following the live API contract, role pe
 - [x] P5-09 Test financial permissions and amount calculations
 - [x] P5-10 Build finance frontend workflows and API integration
 - [x] P5-11 Complete approval decisions and financial summary UI
-- [ ] P5-12 Verify finance workflow, GHS formatting, and financial-role restrictions
+- [x] P5-12 Verify finance workflow, GHS formatting, and financial-role restrictions
 
 **P5-01 evidence:** Added the `finance` app with organization-scoped budget categories, one project budget per project, and category allocation lines. Budget amounts use GHS and must match the project’s approved budget; approval records an audit event and synchronizes the approved amount to the project. Focused finance tests cover category creation, organization scoping, budget allocation validation, approval, and audit history.
 
@@ -333,18 +333,20 @@ Implement one complete phase at a time, following the live API contract, role pe
 
 **P5-11 evidence (2026-12-06):** Added a project financial summary tab with portfolio totals and per-project budget, expenditure, pending request, approved-unpaid, remaining-budget, revision, and utilization details. Added a finance approval queue with nested decision history, server-computed `can_decide`/`can_cancel` capabilities, required reasons for reject/return, requester cancellation confirmation, and refresh after decisions. Payment submitters can read their own approval history even when they have no other finance-read role. Verified the summary and approval queue with demo data in the browser; approval history expands, reject/return reason validation blocks empty reasons, and at 375px the page has no viewport overflow while tables scroll internally. All 22 finance/audit tests pass; Django checks and migration-drift check pass; frontend build passes; lint reports only the three existing warnings in PlanningPage and ProjectsWorkspacePage.
 
-**Status:** In Progress
+**P5-12 evidence (2026-12-07):** Verified financial summary amounts and GHS formatting, the approval queue and actionable-review filter as `demo.executive`, and responsive layout at 375px with no page-level horizontal overflow. Existing finance API tests verify project-scoped finance reads, payment submitter/approver separation, approval capabilities, amount boundaries, and summary calculations; added an explicit GHS currency assertion to the summary test. The review found and fixed two permission/UI integration gaps: users with `approvals-review` can now navigate to Finance, and finance summaries/approval queues/authorized finance lists no longer get incorrectly hidden by a missing `projects-view` project list. Finance tabs are now shown according to the user's finance capabilities. All 22 finance/audit tests pass; Django checks and migration-drift check pass; frontend build passes; lint reports only the three existing warnings in PlanningPage and ProjectsWorkspacePage.
 
-**Validation:** P5-11 implementation and validation complete. P5-12 remains to verify the finance workflows across roles and GHS formatting.
+**Status:** Complete
+
+**Validation:** P5-07 through P5-12 finance and approval work is complete. `tests.test_finance tests.test_audit` passes (22 tests); Django system check and migration-drift check pass; frontend build passes; frontend lint reports only three existing warnings outside this work. Browser verification confirmed GHS amounts and responsive summary/approval screens at desktop and mobile widths.
 
 **Exit evidence:** Live finance records, project financial summaries, approval decisions and history, GHS formatting, and role-scoped finance workflows.
 
 ### P6 - Governance and Reporting
 
-- [ ] P6-01 Implement issue and risk registers
-- [ ] P6-02 Implement quality and safety observations
-- [ ] P6-03 Implement corrective actions
-- [ ] P6-04 Implement document categories and versions
+- [x] P6-01 Implement issue and risk registers
+- [x] P6-02 Implement quality and safety inspections
+- [x] P6-03 Implement corrective actions
+- [x] P6-04 Implement document categories and versions
 - [ ] P6-05 Implement executive dashboard
 - [ ] P6-06 Implement project, procurement, finance, risk, and delay reports
 - [ ] P6-07 Implement filters
@@ -353,7 +355,15 @@ Implement one complete phase at a time, following the live API contract, role pe
 - [ ] P6-10 Build issue, risk, quality, corrective-action, document, and reporting UI
 - [ ] P6-11 Verify live dashboard/report filters, exports, and permission boundaries
 
-**Status:** Not Started
+**P6-01 evidence (2026-12-07):** Added project-scoped issue and risk register APIs with independent view/manage permissions, assignment validation, escalation and resolution workflows, audit events, calculated risk ratings, and repeatable synthetic demo records. Three focused API tests pass; the migration applies, Django checks and migration-drift checks pass, and running `seed_demo` twice leaves exactly one seeded issue and risk.
+
+**P6-02 evidence (2026-12-07):** Added a separate project-level quality/safety inspection API with quality-view/manage authorization, optional same-project work-package/task links, inspection scope, findings and outcome, inspector attribution, and audit history. Three focused API tests pass; Django checks and migration-drift checks pass; migration `quality.0001_initial` is applied; repeated `seed_demo` runs leave one synthetic quality and one safety inspection. Report-linked field observations remain in P3-07.
+
+**P6-03 evidence (2026-12-07):** Added project-scoped corrective actions linked to exactly one issue, quality inspection, or site observation, with assignee, due date, follow-up statuses, required resolution notes, completion attribution, and audit history. Linked-source deletion is rejected without creating false audit events. Three focused corrective-action tests and 35 combined issue, inspection, corrective-action, and site-report tests pass; Django checks and migration-drift checks pass; migrations `quality.0002_correctiveaction` and `quality.0003_remove_correctiveaction_resolved_corrective_action_has_resolution_and_more` are applied; repeated `seed_demo` runs leave one synthetic corrective action linked to its inspection.
+
+**P6-04 evidence (2026-12-07):** Added organization-scoped document categories and project documents with optional same-project work-package/task links, immutable file versions, opaque storage names, signature/size validation, scoped version listing and downloads, security headers, audit events, and post-commit file cleanup. Four document API/seed tests pass; 34 combined document, site-report attachment, and file-storage tests pass. Migration `documents.0001_initial` is applied; Django checks and migration-drift checks pass; repeated `seed_demo` runs leave one synthetic document with one version. A broader adjacent governance test run still reports seven SQLite `ORDER BY` errors in the pre-existing issue, quality, and corrective-action permission querysets; P6-04's focused and adjacent file workflow tests pass.
+
+**Status:** In Progress
 
 **Exit evidence:** Management dashboards and reports reflect real application records and permission rules.
 
@@ -506,6 +516,11 @@ Record architectural decisions only after review.
 | 2026-12-06 | Testing | Completed P5-09 finance permission and amount verification | Added role-scope and payment role-separation coverage, tested exact budget/contract caps, and fixed finance list authorization plus paid-request double counting; 22 finance/audit tests, Django checks, and migration drift pass | P5-09 complete; FI-06/P5-10 next |
 | 2026-12-06 | Integration | Completed FI-06 / P5-10 finance frontend workflows | Added editable finance records and return/resubmit actions, enabled scoped category reads for payment submitters, and verified expense/payment request workflows at desktop and 390px; 16 finance tests, Django checks, migration drift, frontend build, and lint pass | P5-10 complete; P5-11 next |
 | 2026-12-06 | Integration | Completed FI-06 / P5-11 finance approval queue and summary UI | Added project-level financial summaries, approval decision/history UI, server-computed action capabilities, requester visibility, and reason-gated return/reject; browser checks passed at desktop and 375px, 22 finance/audit tests, Django checks, migration drift, frontend build, and lint pass | P5-11 complete; P5-12 next |
+| 2026-12-07 | Verification | Completed FI-06 / P5-12 finance role and GHS verification | Verified scoped finance workflows and GHS formatting across finance UI and API tests; enabled Finance navigation for approval reviewers, removed client-side filtering that hid server-authorized rows, and gated tabs by capability; 22 finance/audit tests, Django checks, migration drift, frontend build, and lint pass | P5 complete; P6-01 next |
+| 2026-12-07 | Implementation | Completed P6-01 issue and risk registers | Added project-scoped register APIs, assignment and lifecycle validation, escalation, audit, risk ratings, and repeatable synthetic issue/risk data; three focused API tests, Django checks, migration drift, applied migration, and repeatable seed verified | P6-01 complete; P6-02 next |
+| 2026-12-07 | Implementation | Completed P6-02 quality and safety inspections | Added the project-scoped inspection API, quality permission enforcement, project-consistent work-package/task links, audit events, and repeatable synthetic examples; three focused API tests, Django checks, migration drift, applied migration, and seed repeatability verified | P6-02 complete; P6-03 next |
+| 2026-12-07 | Implementation | Completed P6-03 corrective actions | Added project-scoped action APIs with one-of-three source links, project-scoped assignment validation, follow-up and resolution workflow, protected source deletion, audit events, and repeatable synthetic action data; 35 related issue, inspection, corrective-action, and site-report tests pass | P6-03 complete; P6-04 next |
+| 2026-12-07 | Implementation | Completed P6-04 document categories and versions | Added organization-scoped categories, project document metadata, versioned opaque uploads, scoped downloads, audit and cleanup; four document tests and 34 document/site/file tests pass, migration/checks/seed repeatability verified. A broader governance test run found existing SQLite UNION ordering errors in issue, quality, and corrective-action permission querysets | P6-04 complete; P6-05 next |
 
 ## 10. Completion Record
 

@@ -38,6 +38,9 @@ INSTALLED_APPS = [
     "apps.procurement.apps.ProcurementConfig",
     "apps.inventory.apps.InventoryConfig",
     "apps.finance.apps.FinanceConfig",
+    "apps.issues.apps.IssuesConfig",
+    "apps.quality.apps.QualityConfig",
+    "apps.documents.apps.DocumentsConfig",
 ]
 
 REST_FRAMEWORK = {

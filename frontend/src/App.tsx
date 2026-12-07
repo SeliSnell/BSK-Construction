@@ -29,10 +29,10 @@ const navigationGroups: NavigationGroup[] = [
     { id: 'workforce', label: 'Workforce', icon: 'workforce', permissions: ['workforce-view'] },
     { id: 'contractors', label: 'Contractors', icon: 'contractors', permissions: ['contractors-view', 'contracts-view'] },
   ] },
-    { label: 'RESOURCES', items: [
+  { label: 'RESOURCES', items: [
     { id: 'procurement', label: 'Procurement', icon: 'procurement', permissions: ['procurement-view', 'procurement-manage', 'materials-request', 'purchase-requests-submit', 'purchase-requests-approve', 'suppliers-manage', 'goods-receive'] },
     { id: 'inventory', label: 'Inventory', icon: 'inventory', permissions: ['inventory-view', 'inventory-manage'] },
-    { id: 'finance', label: 'Finance', icon: 'finance', permissions: ['finance-view', 'finance-manage', 'payments-submit', 'payments-approve', 'budgets-approve', 'approvals-configure'] },
+    { id: 'finance', label: 'Finance', icon: 'finance', permissions: ['finance-view', 'finance-manage', 'payments-submit', 'payments-approve', 'budgets-approve', 'approvals-review', 'approvals-configure'] },
     { id: 'issues', label: 'Issues & Risks', icon: 'issues', permissions: ['issues-view'] },
     { id: 'documents', label: 'Documents', icon: 'documents', permissions: ['documents-view'] },
   ] },

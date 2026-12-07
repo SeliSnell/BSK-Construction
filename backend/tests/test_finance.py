@@ -725,6 +725,7 @@ class FinanceWorkflowAPITests(TestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK, response.data)
         self.assertEqual(response.data["data"]["count"], 1)
         summary = response.data["data"]["results"][0]
+        self.assertEqual(summary["currency"], "GHS")
         self.assertEqual(summary["original_approved_budget"], "100000.00")
         self.assertEqual(summary["approved_revision_count"], 1)
         self.assertEqual(summary["approved_revision_adjustment"], "20000.00")

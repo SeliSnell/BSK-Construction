@@ -66,7 +66,6 @@ export function FinancePage({ organizationId, organizationName, projects, permis
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [selectedPaymentRequestId, setSelectedPaymentRequestId] = useState('')
-  const projectScope = projects.map((project) => project.id).join(',')
   const fieldValue = (name: string, fallback = '') => editing?.tab === tab
     ? editing.values[name] ?? fallback
     : fallback
@@ -78,8 +77,8 @@ export function FinancePage({ organizationId, organizationName, projects, permis
       const [categoryRows, budgetRows, revisionRows, expenseRows, requestRows, paymentRows, definitionRows, contractRows, summaryRows, approvalRows] = await Promise.all([
         canView || canApproveBudgets || canSubmit || canPay ? apiList<BudgetCategory>(`/api/finance/budget-categories/?organization=${org}&page_size=100`, signal) : noRows,
         canView || canApproveBudgets ? apiList<Budget>(`/api/finance/budgets/?page_size=100`, signal) : noRows,
-        canView ? apiList<Revision>('/api/finance/budget-revisions/?page_size=100', signal) : noRows,
-        canView ? apiList<Expense>('/api/finance/expenses/?page_size=100', signal) : noRows,
+        canView || canApproveBudgets ? apiList<Revision>('/api/finance/budget-revisions/?page_size=100', signal) : noRows,
+        canView || canPay ? apiList<Expense>('/api/finance/expenses/?page_size=100', signal) : noRows,
         canView || canSubmit || canPay ? apiList<PaymentRequest>('/api/finance/payment-requests/?page_size=100', signal) : noRows,
         canView || canPay ? apiList<ContractorPayment>('/api/finance/contractor-payments/?page_size=100', signal) : noRows,
         canConfigure ? apiList<ApprovalDefinition>(`/api/finance/approval-definitions/?organization=${org}&page_size=100`, signal) : noRows,
@@ -87,22 +86,21 @@ export function FinancePage({ organizationId, organizationName, projects, permis
         canView ? apiList<FinancialSummary>(`/api/finance/summaries/?page_size=100`, signal) : noRows,
         canReadApprovalQueue ? apiList<ApprovalRequest>('/api/finance/approval-requests/?page_size=100', signal) : noRows,
       ])
-      const projectIds = new Set(projectScope.split(',').filter(Boolean))
-      const scopedBudgets = unwrapList(budgetRows as Budget[]).filter((item) => projectIds.has(item.project))
+      const scopedBudgets = unwrapList(budgetRows as Budget[])
       const budgetIds = new Set(scopedBudgets.map((item) => item.id))
-      const scopedRequests = unwrapList(requestRows as PaymentRequest[]).filter((item) => projectIds.has(item.project))
+      const scopedRequests = unwrapList(requestRows as PaymentRequest[])
       const requestIds = new Set(scopedRequests.map((item) => item.id))
       setCategories(unwrapList(categoryRows as BudgetCategory[])); setBudgets(scopedBudgets)
       setRevisions(unwrapList(revisionRows as Revision[]).filter((item) => budgetIds.has(item.budget)))
-      setExpenses(unwrapList(expenseRows as Expense[]).filter((item) => projectIds.has(item.project)))
+      setExpenses(unwrapList(expenseRows as Expense[]))
       setPaymentRequests(scopedRequests); setPayments(unwrapList(paymentRows as ContractorPayment[]).filter((item) => requestIds.has(item.payment_request)))
       setDefinitions(unwrapList(definitionRows as ApprovalDefinition[])); setContracts(unwrapList(contractRows as Contract[]))
-      setSummaries(unwrapList(summaryRows as FinancialSummary[]).filter((item) => projectIds.has(item.project_id)))
-      setApprovalRequests(unwrapList(approvalRows as ApprovalRequest[]).filter((item) => projectIds.has(item.project)))
+      setSummaries(unwrapList(summaryRows as FinancialSummary[]))
+      setApprovalRequests(unwrapList(approvalRows as ApprovalRequest[]))
       setError('')
     } catch (cause) { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errMessage(cause)) }
     finally { if (!signal?.aborted) setLoading(false) }
-  }, [organizationId, projectScope, canView, canSubmit, canPay, canApproveBudgets, canConfigure, canReadApprovalQueue])
+  }, [organizationId, canView, canSubmit, canPay, canApproveBudgets, canConfigure, canReadApprovalQueue])
 
   // oxlint-disable-next-line react/set-state-in-effect -- Finance records are committed after the API calls complete.
   useEffect(() => { const controller = new AbortController(); void reload(controller.signal); return () => controller.abort() }, [reload])
@@ -193,14 +191,14 @@ export function FinancePage({ organizationId, organizationName, projects, permis
   const financeTabs: Array<[Tab, string]> = [
     ...(canView ? [['summary', 'Summary'] as [Tab, string]] : []),
     ...(canReadApprovalQueue ? [['approval-queue', 'Approval queue'] as [Tab, string]] : []),
-    ['budgets', 'Budgets'],
-    ['allocations', 'Budget categories'],
-    ['revisions', 'Revisions'],
-    ['expenses', 'Expenses'],
-    ['payments', 'Payment requests'],
-    ['paid', 'Contractor payments'],
-    ['categories', 'Categories'],
-    ['approvals', 'Approval rules'],
+    ...(canView || canApproveBudgets ? [['budgets', 'Budgets'] as [Tab, string]] : []),
+    ...(canView || canManage ? [['allocations', 'Budget categories'] as [Tab, string]] : []),
+    ...(canView || canApproveBudgets ? [['revisions', 'Revisions'] as [Tab, string]] : []),
+    ...(canView || canPay ? [['expenses', 'Expenses'] as [Tab, string]] : []),
+    ...(canView || canSubmit || canPay ? [['payments', 'Payment requests'] as [Tab, string]] : []),
+    ...(canView || canPay ? [['paid', 'Contractor payments'] as [Tab, string]] : []),
+    ...(canView || canManage ? [['categories', 'Categories'] as [Tab, string]] : []),
+    ...(canConfigure ? [['approvals', 'Approval rules'] as [Tab, string]] : []),
   ]
   const tabHeading = tab === 'summary' ? 'Financial summary' : tab === 'approval-queue' ? 'Approval queue' : tab === 'approvals' ? 'Approval rules' : tab[0].toUpperCase() + tab.slice(1)
 

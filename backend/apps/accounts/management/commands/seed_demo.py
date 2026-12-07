@@ -1,19 +1,25 @@
 from datetime import time, timedelta
 from decimal import Decimal
+from struct import pack
+from zlib import compress, crc32
 
 from django.contrib.auth import get_user_model
+from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
 from apps.accounts.models import Role, RoleAssignment
 from apps.contractors.models import Contract, ContractorProgressSubmission
+from apps.documents.models import Document, DocumentCategory
+from apps.documents.services import create_document_version
 from apps.finance.models import (
     ApprovalDefinition,
     BudgetCategory,
     Expense,
     ProjectBudget,
 )
+from apps.issues.models import Issue, Risk
 from apps.inventory.models import Material, MaterialAllocation, StockBalance, StockLocation
 from apps.inventory.services import consume_material_allocation, create_material_allocation
 from apps.organizations.models import Department, Organization
@@ -28,6 +34,7 @@ from apps.procurement.models import (
     PurchaseRequestLine,
     Supplier,
 )
+from apps.quality.models import CorrectiveAction, QualityInspection
 from apps.projects.models import (
     Contractor,
     Development,
@@ -52,6 +59,19 @@ from apps.workforce.models import Worker
 
 
 DEMO_PASSWORD = "Demo-Access-2026"
+
+
+def synthetic_demo_png():
+    def chunk(name, data):
+        body = name + data
+        return pack(">I", len(data)) + body + pack(">I", crc32(body) & 0xFFFFFFFF)
+
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", compress(b"\x00\x46\x78\xA0"))
+        + chunk(b"IEND", b"")
+    )
 
 
 class Command(BaseCommand):
@@ -82,6 +102,26 @@ class Command(BaseCommand):
             code="demo-projects",
             defaults={"name": "Demo Projects Department", "is_active": True},
         )
+        document_categories = {}
+        for code, name in (
+            ("drawings", "Drawings"),
+            ("technical-specifications", "Technical Specifications"),
+            ("inspection-reports", "Inspection Reports"),
+            ("site-photographs", "Site Photographs"),
+            ("procurement-documents", "Procurement Documents"),
+            ("financial-documents", "Financial Documents"),
+            ("handover-documents", "Handover Documents"),
+        ):
+            category, _ = DocumentCategory.objects.update_or_create(
+                organization=organization,
+                code=code,
+                defaults={
+                    "name": name,
+                    "description": "Synthetic document category for local demonstrations.",
+                    "is_active": True,
+                },
+            )
+            document_categories[code] = category
 
         users = {}
         for username, role_code, first_name, last_name in (
@@ -206,6 +246,93 @@ class Command(BaseCommand):
                 user=users["project-manager"],
                 defaults={"role_title": "Demo Project Manager", "status": "active", "start_date": today - timedelta(days=90)},
             )
+
+        Issue.objects.update_or_create(
+            project=projects["DEMO-RD-001"],
+            title="Demo supplier delivery coordination",
+            defaults={
+                "description": "A synthetic issue used to demonstrate the project governance register.",
+                "category": Issue.Category.PROCUREMENT,
+                "priority": Issue.Rating.HIGH,
+                "severity": Issue.Rating.MEDIUM,
+                "status": Issue.Status.IN_PROGRESS,
+                "assigned_to": users["procurement-officer"],
+                "due_date": today + timedelta(days=7),
+                "reported_by": users["project-manager"],
+            },
+        )
+        Risk.objects.update_or_create(
+            project=projects["DEMO-UTL-001"],
+            title="Demo utility relocation schedule risk",
+            defaults={
+                "description": "Synthetic risk data for visualizing project risk exposure.",
+                "category": Risk.Category.SCHEDULE,
+                "likelihood": 4,
+                "impact": 4,
+                "status": Risk.Status.MONITORING,
+                "mitigation_plan": "Coordinate the utility relocation sequence with the local provider.",
+                "assigned_to": users["project-manager"],
+                "due_date": today + timedelta(days=14),
+                "reported_by": users["project-manager"],
+            },
+        )
+        QualityInspection.objects.update_or_create(
+            project=projects["DEMO-RD-001"],
+            title="Demo concrete surface quality inspection",
+            defaults={
+                "inspection_type": QualityInspection.InspectionType.QUALITY,
+                "inspection_date": today - timedelta(days=2),
+                "location": "Demo road section A",
+                "scope": "Synthetic inspection of a completed concrete surface.",
+                "findings": "Surface is level with no visible voids.",
+                "outcome": QualityInspection.Outcome.PASS,
+                "inspected_by": users["project-manager"],
+            },
+        )
+        demo_document, _ = Document.objects.update_or_create(
+            project=projects["DEMO-RD-001"],
+            title="Demo site progress photograph",
+            defaults={
+                "category": document_categories["site-photographs"],
+                "description": "Synthetic project photograph for document versioning demonstration.",
+                "created_by": users["project-manager"],
+            },
+        )
+        if demo_document.latest_version == 0:
+            create_document_version(
+                demo_document,
+                ContentFile(
+                    synthetic_demo_png(),
+                    name="demo-site-progress.png",
+                ),
+                users["project-manager"],
+                "Initial synthetic demonstration version.",
+            )
+        safety_inspection, _ = QualityInspection.objects.update_or_create(
+            project=projects["DEMO-UTL-001"],
+            title="Demo site access safety inspection",
+            defaults={
+                "inspection_type": QualityInspection.InspectionType.SAFETY,
+                "inspection_date": today - timedelta(days=1),
+                "location": "Demo utility work area",
+                "scope": "Synthetic inspection of access and temporary barriers.",
+                "findings": "Temporary edge protection needs a follow-up check.",
+                "outcome": QualityInspection.Outcome.FOLLOW_UP,
+                "inspected_by": users["project-manager"],
+            },
+        )
+        CorrectiveAction.objects.update_or_create(
+            project=projects["DEMO-UTL-001"],
+            title="Demo temporary edge protection follow-up",
+            defaults={
+                "quality_inspection": safety_inspection,
+                "description": "Recheck the temporary edge protection after the site access work.",
+                "assigned_to": users["project-manager"],
+                "due_date": today + timedelta(days=5),
+                "status": CorrectiveAction.Status.OPEN,
+                "reported_by": users["project-manager"],
+            },
+        )
 
         for project_code, project in projects.items():
             package_specs = (

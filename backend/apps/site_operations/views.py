@@ -2,12 +2,14 @@ from decimal import Decimal
 
 from django.core.files.storage import default_storage
 from django.db import transaction
-from django.http import FileResponse
 from django.db.models import Count, Q, Sum
+from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Coalesce
+from django.http import FileResponse
 from django.utils import timezone
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import BasePermission
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -230,19 +232,23 @@ class SiteReportViewSet(viewsets.ModelViewSet):
 
     def perform_destroy(self, instance):
         if instance.status != SiteReport.Status.DRAFT:
-            from rest_framework.exceptions import ValidationError
-
             raise ValidationError(
                 {"status": "Submitted or reviewed reports cannot be deleted."}
             )
-        record_model_change(
-            actor=self.request.user,
-            entity=instance,
-            action=AuditAction.DELETE,
-            organization_id=instance.project.organization_id,
-            project_id=instance.project_id,
-        )
-        instance.delete()
+        try:
+            with transaction.atomic():
+                record_model_change(
+                    actor=self.request.user,
+                    entity=instance,
+                    action=AuditAction.DELETE,
+                    organization_id=instance.project.organization_id,
+                    project_id=instance.project_id,
+                )
+                instance.delete()
+        except ProtectedError as error:
+            raise ValidationError(
+                {"corrective_actions": "Delete linked corrective actions before deleting this report."}
+            ) from error
 
     @action(detail=True, methods=["post"])
     def submit(self, request: Request, pk=None) -> Response:
@@ -1341,16 +1347,20 @@ class SiteObservationViewSet(viewsets.ModelViewSet):
 
     def perform_destroy(self, instance):
         if instance.report.status != SiteReport.Status.DRAFT:
-            from rest_framework.exceptions import ValidationError
-
             raise ValidationError(
                 {"report": "Observations cannot be deleted after report submission."}
             )
-        record_model_change(
-            actor=self.request.user,
-            entity=instance,
-            action=AuditAction.DELETE,
-            organization_id=instance.report.project.organization_id,
-            project_id=instance.report.project_id,
-        )
-        instance.delete()
+        try:
+            with transaction.atomic():
+                record_model_change(
+                    actor=self.request.user,
+                    entity=instance,
+                    action=AuditAction.DELETE,
+                    organization_id=instance.report.project.organization_id,
+                    project_id=instance.report.project_id,
+                )
+                instance.delete()
+        except ProtectedError as error:
+            raise ValidationError(
+                {"corrective_actions": "Delete linked corrective actions before deleting this observation."}
+            ) from error
