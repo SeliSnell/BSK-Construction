@@ -6,9 +6,9 @@
 - **Architecture source of truth:** `architecture.md`
 - **Delivery source of truth:** `implementation-plan.md`
 - **Tracker purpose:** Record phase status, decisions, blockers, and implementation evidence
-- **Overall status:** Frontend-First Integration In Progress
-- **Current phase:** P6 - Governance and Reporting
-- **Current task:** P6-05 Implement executive dashboard
+- **Overall status:** Frontend-First Integration Complete; Stabilization and Deployment Not Started
+- **Current phase:** P7 - Stabilization and Deployment
+- **Current task:** P7-01 Complete backend and API tests
 - **Implementation started:** Yes
 
 ## 2. How to Use This Tracker
@@ -63,7 +63,7 @@ Update the checkbox marker and the phase status together. Add a completed date o
 | P5 | Finance and approvals | Complete | P2/P4 | Budgets, expenses, payments, approvals, and audit trails |
 | P6 | Governance and reporting | In Progress | P2/P3/P4/P5 | Issues, quality, documents, dashboards, and exports |
 | P7 | Stabilization and deployment | Not Started | P6 | Tested and deployed MVP |
-| FI | Frontend-first backend/API wiring | In Progress | Domain APIs as delivered | Permission-aware React workflows run end to end against live Django APIs |
+| FI | Frontend-first backend/API wiring | Complete | Domain APIs as delivered | Permission-aware React workflows run end to end against live Django APIs |
 
 ### Frontend-First Integration Tasklist
 
@@ -71,24 +71,30 @@ Implement one complete phase at a time, following the live API contract, role pe
 
 - [x] FI-01 Foundation shell, authentication, organization context, and permission-driven navigation
 - [x] FI-02 Projects, hierarchy, workspaces, planning, tasks, milestones, and schedule
-- [~] FI-03 Site reports, field evidence, submissions, reviews, workforce, and observations
+- [x] FI-03 Site reports, field evidence, submissions, reviews, workforce, and observations
 - [x] FI-04 Workforce records, deployments, contractors, assignments, and progress claims
 - [x] FI-05 Procurement, inventory, catalogue, stock, delivery, allocation, and consumption
 - [x] FI-06 Budgets, revisions, expenses, payments, approval definitions, decisions, and financial audit
-- [ ] FI-07 Issues, risks, quality, corrective actions, documents, versions, and live reports
-- [ ] FI-08 Responsive role-by-role end-to-end verification, UI states, and release polish
+- [x] FI-07 Issues, risks, quality, corrective actions, documents, versions, and live reports
+- [x] FI-08 Responsive role-by-role end-to-end verification, UI states, and release polish
 
-**FI-01 evidence (2026-12-06):** Login, registration, `/api/auth/me/`, organization switching, permission-keyed navigation, account sign-out, session-expiry cleanup, and live project loading are connected. The active organization is persisted in the browser session, organization switches clear stale project data, unavailable pages fall back to Overview, and account role names are shown in the workspace shell. Broader role and mobile verification remain tracked under FI-08/P1-13/P7-13.
+**FI-01 evidence (2026-12-06):** Login, registration, `/api/auth/me/`, organization switching, permission-keyed navigation, account sign-out, session-expiry cleanup, and live project loading are connected. The active organization is persisted in the browser session, organization switches clear stale project data, unavailable pages fall back to Overview, and account role names are shown in the workspace shell. FI-08 role and responsive verification is recorded below; broader acceptance remains tracked under P7-10/P7-13.
 
 **FI-02 evidence (2026-12-06):** Project register/create/detail, organization hierarchy, overview, planning work packages/tasks/dependencies/milestones, and live schedule/progress displays are connected. Verified project-scoped contractor access shows only its assigned project, hides organization hierarchy controls, and loads the project schedule without permission errors; the manager role retains all four projects, hierarchy tabs, and project-creation controls. Broader workspace actions remain outside this integration task.
 
-**FI-03 evidence:** Site report create/edit/submit/review and evidence attachment workflows are connected to live APIs. P3-11 completed mobile and cross-role verification; workforce and contractor/progress-claim wiring continues under FI-04.
+**FI-03 evidence:** Site report create/edit/submit/review and evidence attachment workflows are connected to live APIs. P3-11 completed mobile and cross-role verification; workforce and contractor/progress-claim wiring continues under FI-04. Site observations (quality, safety, and site issue categories) are now connected to the live `/api/site/observations/` API with list, create, follow-up update, and draft-only delete. Permission gates match the backend `issues-view/manage` and `quality-view/manage` grants. FI-03 complete (2026-12-07): 25 site report tests, 10 issues/quality/corrective-action tests, Django system check, migration drift check, frontend lint (0 errors), and production build all pass.
 
 **FI-04 evidence (2026-12-06):** Verified manager contractor and assignment lookups with project/organization-scoped requests after restarting the stale frontend dev server; all returned 200 and contracts loaded without permission errors. The contractor role saw only its assigned road-project contract and own editable draft, then completed create/submit, manager return with feedback, contractor correction/resubmission, and manager approval. At 390px, the workforce register, deployments, and attendance tabs loaded live records; the deployment and attendance forms each created a visible record with no horizontal overflow. Restored the P3-11 report to submitted as `demo.engineer`. All 81 focused contractor/workforce backend tests, Django checks, migration drift check, frontend lint, and production build pass; lint retains three pre-existing warnings in ProjectsWorkspacePage and PlanningPage.
 
 **FI-05 evidence (2026-12-06):** Completed P4-12 and P4-13. The procurement UI traced a field material request through procurement/executive approvals, purchase order issue, and confirmed goods receipt. The approved purchase-request line appeared in the allocation form; procurement allocated 4.5 bags of cement to the road site store (201), and the engineer recorded 2.5 bags of consumption (201). The allocation row displayed its purchase-request reference and the remaining quantity updated to 2.0. At 390px, the inventory and site screens had no horizontal overflow. The contractor saw only the assigned road project, had no Procurement or Inventory navigation, and direct project-scoped GETs for material requests, allocations, and consumption each returned 403.
 
 **FI-06 evidence:** Finance navigation and live finance screens exist. P5-07 through P5-12 delivered approval APIs, financial summaries/audit APIs, permission and amount validation, editable finance workflows, an approval decision queue, project financial summaries, and finance-role/GHS verification.
+
+**Approvals UI follow-up (2026-12-08):** Replaced the unconnected Approvals placeholder with permission-aware financial, material-request, and purchase-request review queues. Reused the existing finance queue and connected procurement review actions with reviewer comments. Live Docker/browser verification showed 6 finance requests (3 pending review), 1 submitted purchase request, and 1 submitted material request for their respective roles; no decision was submitted, so seeded demo state remains available.
+
+**FI-07 evidence (2026-12-08):** Delivered the governance and reporting screens under P6-10 and verified the live report UI, filter controls, exports, synthetic notices, and role-specific report choices under P6-11. Issue/risk registers, inspections, corrective actions, versioned documents, and live reports are connected to their API contracts. Role-based and responsive integration verification is complete under FI-08; broader acceptance remains in P7.
+
+**FI-08 evidence (2026-12-08):** Signed into the five seeded roles (`demo.executive`, `demo.manager`, `demo.engineer`, `demo.procurement`, `demo.finance`) in the running Docker app and confirmed each sees its permission-filtered navigation. Executive and finance loaded the financial approval queue; procurement loaded the material-request queue; executive loaded the purchase-request queue. Reviewed request details and decision controls without changing seeded decisions. At the narrow browser viewport, verified the collapsible navigation and approval tabs, and changed the finance approval table to stacked mobile cards so request context and review actions remain visible together. Existing P3/P4 responsive evidence includes 390px workflows for workforce, inventory, and site operations. `npm run lint` and `npm run build` pass; lint reports nine existing set-state-in-effect warnings in DocumentsPage, PlanningPage, ProjectsWorkspacePage, GovernancePage, and ReportsPage. `git diff --check` passes. Existing seed records were sufficient; no additional demo records were needed or changed. FI-08 complete; P7 acceptance remains outstanding.
 
 **P5-07 evidence (2026-12-06):** Added configurable approval requests, ordered approval steps, reviewer decisions, and decision history for budgets, revisions, expenses, and payment requests. Approval routing snapshots matching active definitions, enforces reviewer permissions per level, fails closed when no rule matches, and retains audit events. Requesters can cancel before review; returned expenses can be revised and resubmitted. Updated the budget UI to submit drafts before approval. Ten focused finance API tests pass; Django checks, migration-drift checks, Pylance syntax checks, frontend lint/build, and migrations 0006-0007 pass.
 
@@ -104,11 +110,11 @@ Implement one complete phase at a time, following the live API contract, role pe
 2. Complete and verify FI-03, FI-04, and FI-05 as one operational field-to-resource pass.
 3. Complete FI-06 including P5 missing backend approval and summary APIs.
 4. Build FI-07 only after P6 backend contracts are available.
-5. Finish FI-08 across the same representative role set used by P7 acceptance testing.
+5. FI-08 completed role and responsive integration checks across the representative roles; continue with P7 stabilization and acceptance work.
 
 ### Frontend Integration Evidence
 
-**Frontend integration evidence (2026-12-06):** Replaced static preview data with API-backed authentication, project overview/register, planning, site reports, workforce, contractors, inventory, procurement, and finance screens. Restored the earlier four-panel dashboard layout and connected its portfolio, task progress, milestone, and site activity displays to live API records. Added opt-in local user registration with organization-role assignment; public Super Administrator assignment is excluded and contractor registration requires a project scope. Added finance and planning navigation. Focused contractor, inventory stock, and material-request tests passed (58 tests); focused signup/authentication tests passed (14 tests); live signup options return six selectable roles and the development organization. Django check, frontend lint, and build passed. FI-01 through FI-06 remain in progress pending broader workflow coverage and end-to-end role verification.
+**Frontend integration evidence (2026-12-06):** Replaced static preview data with API-backed authentication, project overview/register, planning, site reports, workforce, contractors, inventory, procurement, and finance screens. Restored the earlier four-panel dashboard layout and connected its portfolio, task progress, milestone, and site activity displays to live API records. Added opt-in local user registration with organization-role assignment; public Super Administrator assignment is excluded and contractor registration requires a project scope. Added finance and planning navigation. Focused contractor, inventory stock, and material-request tests passed (58 tests); focused signup/authentication tests passed (14 tests); live signup options return six selectable roles and the development organization. Django check, frontend lint, and build passed. FI-01 through FI-08 are complete; broader stabilization and acceptance checks continue under P7.
 
 ## 4. Implementation Checklist
 
@@ -347,13 +353,13 @@ Implement one complete phase at a time, following the live API contract, role pe
 - [x] P6-02 Implement quality and safety inspections
 - [x] P6-03 Implement corrective actions
 - [x] P6-04 Implement document categories and versions
-- [ ] P6-05 Implement executive dashboard
-- [ ] P6-06 Implement project, procurement, finance, risk, and delay reports
-- [ ] P6-07 Implement filters
-- [ ] P6-08 Implement PDF and Excel exports
-- [ ] P6-09 Verify synthetic demo-data labeling
-- [ ] P6-10 Build issue, risk, quality, corrective-action, document, and reporting UI
-- [ ] P6-11 Verify live dashboard/report filters, exports, and permission boundaries
+- [x] P6-05 Implement executive dashboard
+- [x] P6-06 Implement project, procurement, finance, risk, and delay reports
+- [x] P6-07 Implement filters
+- [x] P6-08 Implement PDF and Excel exports
+- [x] P6-09 Verify synthetic demo-data labeling
+- [x] P6-10 Build issue, risk, quality, corrective-action, document, and reporting UI
+- [x] P6-11 Verify live dashboard/report filters, exports, and permission boundaries
 
 **P6-01 evidence (2026-12-07):** Added project-scoped issue and risk register APIs with independent view/manage permissions, assignment validation, escalation and resolution workflows, audit events, calculated risk ratings, and repeatable synthetic demo records. Three focused API tests pass; the migration applies, Django checks and migration-drift checks pass, and running `seed_demo` twice leaves exactly one seeded issue and risk.
 
@@ -363,7 +369,21 @@ Implement one complete phase at a time, following the live API contract, role pe
 
 **P6-04 evidence (2026-12-07):** Added organization-scoped document categories and project documents with optional same-project work-package/task links, immutable file versions, opaque storage names, signature/size validation, scoped version listing and downloads, security headers, audit events, and post-commit file cleanup. Four document API/seed tests pass; 34 combined document, site-report attachment, and file-storage tests pass. Migration `documents.0001_initial` is applied; Django checks and migration-drift checks pass; repeated `seed_demo` runs leave one synthetic document with one version. A broader adjacent governance test run still reports seven SQLite `ORDER BY` errors in the pre-existing issue, quality, and corrective-action permission querysets; P6-04's focused and adjacent file workflow tests pass.
 
-**Status:** In Progress
+**P6-05 evidence (2026-12-08):** Added a live executive summary API and connected dashboard measures for authorized project totals/status, delayed projects, task progress, upcoming milestones, finance, approvals, procurement, issues, and risks. The finance panel includes approved budget, expenditure, outstanding payments, remaining budget, utilization, and a six-month expenditure chart. Dashboard aggregates are scoped by organization/project permissions; task and milestone aggregates require planning access. Added the executive role's read-only `planning-view` grant to match the architecture permission matrix. Updated the repeatable demo seed with a delayed project, upcoming milestone, monthly expenditure records, and an outstanding payment with an active approval. The Compose executive summary returned four projects, one delayed project, task progress, an upcoming milestone, six months of expenditure, pending payments/approvals, and live procurement/risk values; the seed command completed twice against Compose. Django system check, frontend lint, and frontend production build pass; lint retains three existing warnings in ProjectsWorkspacePage and PlanningPage. P6-11 remains responsible for cross-role, filter, and permission-boundary verification.
+
+**P6-06 evidence (2026-12-08):** Added authenticated, read-only project-status, procurement, finance, risk/issue, and delay report endpoints. Each report requires `reports-view` and then scopes projects and underlying records using the corresponding project, planning, procurement, finance, or issue permissions. Added an overdue synthetic task to `seed_demo` alongside existing delayed-project, procurement, finance, and high-risk examples. Django system check, Python compilation, and `seed_demo` against Compose pass. No automated test suite was run for this task.
+
+**P6-07 evidence (2026-12-08):** Added `project`, `phase`, `department`, `contractor`, `status`, `date_from`, and `date_to` query filters across the management report endpoints, with date/order validation and selected filters echoed in report responses. Filters are applied after project/report permission intersection; department maps through workforce deployments and contractor maps through project contractor assignments. Added synthetic demo departments with deployed workers to make department filtering demonstrable. Python compilation, Django system check, diff check, and Compose `seed_demo` pass. No automated test suite was run for this task.
+
+**P6-08 evidence (2026-12-08):** Added PDF and Excel (`.xlsx`) downloads for executive summary and all five management reports using the same permission-scoped, filtered report payload as JSON. Exports include report date and selected filters; Excel has separate data/summary/filter sheets where applicable, and downloads use private/no-store and nosniff headers. Implemented with the Python standard library, so no new runtime dependency was added. Python compilation, Django system check, and diff check pass. Existing synthetic demo records provide representative export rows. No automated test suite was run; BD-012 still tracks confirmation of organization-specific PDF/Excel layout requirements.
+
+**P6-09 evidence (2026-12-08):** Verified the demo organization and seeded records are explicitly identifiable through the `bsk-city-demo` organization code, `Demo`/`DEMO-` record names, and synthetic descriptions. Added a shared synthetic-data classification to executive-summary and management-report API payloads; PDF/Excel exports now include a prominent notice and demo-prefixed filenames when scoped data includes the demo organization. Clarified the global demo workspace banner to say the records are not verified BSK City operations. Python compilation, Django system check, frontend lint/build, and a focused PDF/XLSX notice-content check pass. Lint retains three pre-existing warnings in ProjectsWorkspacePage and PlanningPage; no automated test suite was run. The demo seed already clearly labels its data, so no seed changes were needed.
+
+**P6-10 evidence (2026-12-08):** Connected Issues & Risks to issue, risk, inspection, and corrective-action registers with create, status/resolution, and escalation controls; added project document listing, version upload/download, and a filterable management report viewer with permission-scoped project/phase/department/contractor/status/date options and PDF/XLSX exports. Reused existing synthetic issue, risk, quality/safety inspection, corrective-action, and versioned document examples from `seed_demo`; no seed changes were needed. Frontend lint and production build pass (lint reports new set-state-in-effect warnings in DocumentsPage, GovernancePage, and ReportsPage, plus existing PlanningPage/ProjectsWorkspacePage warnings). Django system check could not run because Django is not installed in the local interpreter and Docker Desktop was unavailable. No automated test suite was run. P6-11 remains responsible for live cross-role, filter, export, and permission-boundary verification.
+
+**P6-11 evidence (2026-12-08):** Verified the Docker demo workspace dashboard shows four seeded projects, one delayed project, task progress, upcoming milestone, finance measures, and issue/risk totals. All five management reports returned synthetic rows; project, phase, department, contractor, status, and date filters narrowed results and echoed their selections. PDF and XLSX downloads returned 200 with the expected content types and synthetic-prefixed filenames, and both report buttons completed in the UI. Fixed the export query by disabling DRF's conflicting renderer `format` override, added a 403 boundary for report access without `reports-view`, and limited visible report types to the signed-in role's module grants. Verified the engineer cannot see Reports and receives 403 from report/filter-option APIs; finance sees only project-status/finance choices and gets no procurement rows, while procurement gets procurement data and no finance rows. `seed_demo` refreshed successfully; Django system/migration-drift checks, Python compilation, frontend lint/build, and `git diff --check` pass. Lint still reports set-state-in-effect warnings in DocumentsPage, GovernancePage, ReportsPage, PlanningPage, and ProjectsWorkspacePage. No automated test suite was run.
+
+**Status:** Complete
 
 **Exit evidence:** Management dashboards and reports reflect real application records and permission rules.
 
@@ -521,6 +541,16 @@ Record architectural decisions only after review.
 | 2026-12-07 | Implementation | Completed P6-02 quality and safety inspections | Added the project-scoped inspection API, quality permission enforcement, project-consistent work-package/task links, audit events, and repeatable synthetic examples; three focused API tests, Django checks, migration drift, applied migration, and seed repeatability verified | P6-02 complete; P6-03 next |
 | 2026-12-07 | Implementation | Completed P6-03 corrective actions | Added project-scoped action APIs with one-of-three source links, project-scoped assignment validation, follow-up and resolution workflow, protected source deletion, audit events, and repeatable synthetic action data; 35 related issue, inspection, corrective-action, and site-report tests pass | P6-03 complete; P6-04 next |
 | 2026-12-07 | Implementation | Completed P6-04 document categories and versions | Added organization-scoped categories, project document metadata, versioned opaque uploads, scoped downloads, audit and cleanup; four document tests and 34 document/site/file tests pass, migration/checks/seed repeatability verified. A broader governance test run found existing SQLite UNION ordering errors in issue, quality, and corrective-action permission querysets | P6-04 complete; P6-05 next |
+| 2026-12-08 | Implementation | Completed P6-05 executive dashboard | Added live, permission-scoped executive summary metrics and six-month expenditure trend; seeded repeatable dashboard examples and verified executive API response; detailed role/filter/permission verification remains tracked under P6-11 | P6-05 complete; P6-06 next |
+| 2026-12-08 | Implementation | Completed P6-06 management reports API | Added permission-scoped project, procurement, finance, risk/issue, and delay report endpoints plus a seeded overdue task example; Django system check, Python compilation, and Compose seed pass | P6-06 complete; P6-07 next |
+| 2026-12-08 | Implementation | Completed P6-07 report filters | Added date, project, phase, department, contractor, and status filters with scoped relationships and filter echo metadata; seeded multiple synthetic departments and refreshed Compose demo data | P6-07 complete; P6-08 next |
+| 2026-12-08 | Implementation | Completed P6-08 report exports | Added filtered PDF and Excel downloads for the executive summary and management reports with private response headers; reused existing synthetic report data and introduced no runtime dependencies | P6-08 complete; P6-09 next |
+| 2026-12-08 | Verification | Completed P6-09 synthetic demo-data labeling | Verified seed and workspace labels; added API classification and prominent export notices with demo-prefixed filenames; focused generated PDF/XLSX notice check, Django checks, lint, and build pass | P6-09 complete; P6-10 next |
+| 2026-12-08 | Implementation | Completed P6-10 governance, documents, and reports UI | Connected issue/risk/quality/corrective-action workflows, versioned document management, and filtered PDF/XLSX reporting to the app; reused existing synthetic seed records; frontend lint/build pass; Django check unavailable in this environment | P6-10 complete; P6-11 next |
+| 2026-12-08 | Verification | Completed P6-11 dashboard, reports, filters, exports, and permissions | Verified live seeded dashboard/report payloads, all report filter dimensions, PDF/XLSX delivery, and role boundaries in Docker and the browser; fixed renderer-query export 404, enforced reports-view denial, and scoped visible report choices to user grants | P6 complete; FI-08 next |
+| 2026-12-08 | Integration | Completed FI-07 governance and reporting UI wiring | Connected issue/risk/quality/action registers, document version workflows, and permission-aware management reports; live filter/export and role display verification recorded under P6-11 | FI-07 complete; FI-08 next |
+| 2026-12-08 | Integration | Connected the Approvals page before FI-08 | Replaced the placeholder with permission-aware finance, material, and purchase review queues; verified seeded finance and purchase records live in Docker without changing their decisions | FI-08 remains next |
+| 2026-12-08 | Verification | Completed FI-08 role and responsive regression | Verified permission-filtered navigation across all five seeded roles and live finance, material, and purchase approval queues; stacked the finance approval queue into mobile cards; lint, build, and diff checks pass, with nine existing lint warnings noted | FI complete; P7-01 next |
 
 ## 10. Completion Record
 
@@ -534,6 +564,6 @@ Complete this section for each released milestone.
 | P3 - Site Operations | — | P3-01 reports/activities and P3-02 workforce deployment/attendance validated | — | In Progress |
 | P4 - Workforce and Procurement | 2026-12-05 | P4-01 through P4-10 workforce, contractor, procurement, receipt, stock, allocation, consumption, end-to-end traceability, and contractor restrictions validated | — | Complete |
 | P5 - Finance and Approvals | — | — | — | Not Started |
-| P6 - Governance and Reporting | — | — | — | Not Started |
+| P6 - Governance and Reporting | 2026-12-08 | P6-01 through P6-11 completed; live dashboard, governance UI, permission-scoped reports, filters, and PDF/XLSX exports verified in Docker | — | Complete |
 | P7 - Stabilization and Deployment | — | — | — | Not Started |
-| FI - Frontend-First API Wiring | — | FI-01 foundation shell/auth, FI-02 projects/planning, FI-03 site operations, and FI-04 workforce/contractors complete; FI-05 procurement/inventory is current; FI-06 finance partially integrated; FI-07/FI-08 pending | — | In Progress |
+| FI - Frontend-First API Wiring | 2026-12-08 | FI-01 through FI-08 complete; role-scoped UI and responsive regression recorded; remaining stabilization and acceptance work moves to P7 | — | Complete |

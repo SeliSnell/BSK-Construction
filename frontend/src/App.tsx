@@ -11,6 +11,10 @@ import { ProcurementPage } from './components/ProcurementPage'
 import { FinancePage } from './components/FinancePage'
 import { PlanningPage } from './components/PlanningPage'
 import { OverviewDashboard } from './components/OverviewDashboard'
+import { GovernancePage } from './components/GovernancePage'
+import { DocumentsPage } from './components/DocumentsPage'
+import { ReportsPage } from './components/ReportsPage'
+import { ApprovalsPage } from './components/ApprovalsPage'
 
 type NavigationItem = { id: string; label: string; icon: IconName; permissions: string[] }
 type NavigationGroup = { label: string; items: NavigationItem[] }
@@ -33,12 +37,12 @@ const navigationGroups: NavigationGroup[] = [
     { id: 'procurement', label: 'Procurement', icon: 'procurement', permissions: ['procurement-view', 'procurement-manage', 'materials-request', 'purchase-requests-submit', 'purchase-requests-approve', 'suppliers-manage', 'goods-receive'] },
     { id: 'inventory', label: 'Inventory', icon: 'inventory', permissions: ['inventory-view', 'inventory-manage'] },
     { id: 'finance', label: 'Finance', icon: 'finance', permissions: ['finance-view', 'finance-manage', 'payments-submit', 'payments-approve', 'budgets-approve', 'approvals-review', 'approvals-configure'] },
-    { id: 'issues', label: 'Issues & Risks', icon: 'issues', permissions: ['issues-view'] },
-    { id: 'documents', label: 'Documents', icon: 'documents', permissions: ['documents-view'] },
+    { id: 'issues', label: 'Issues & Risks', icon: 'issues', permissions: ['issues-view', 'issues-manage', 'quality-view', 'quality-manage'] },
+    { id: 'documents', label: 'Documents', icon: 'documents', permissions: ['documents-view', 'documents-manage'] },
   ] },
   { label: 'MANAGEMENT', items: [
     { id: 'reports', label: 'Reports', icon: 'reports', permissions: ['reports-view'] },
-    { id: 'approvals', label: 'Approvals', icon: 'approvals', permissions: ['approvals-review', 'approvals-configure', 'budgets-approve', 'payments-approve', 'purchase-requests-approve'] },
+    { id: 'approvals', label: 'Approvals', icon: 'approvals', permissions: ['approvals-review', 'approvals-configure', 'budgets-approve', 'payments-approve', 'purchase-requests-approve', 'procurement-manage'] },
     { id: 'administration', label: 'Administration', icon: 'administration', permissions: ['users-manage', 'roles-manage', 'organizations-manage'] },
   ] },
 ]
@@ -190,18 +194,22 @@ function App() {
         <main className="page-content">
           {organizationName === 'BSK City Demo Workspace' && <div className="demo-banner" role="note">
             <div className="demo-banner-icon"><Icon name="alert" size={16} /></div>
-            <p><strong>Synthetic demo workspace</strong><span>All projects, users, and operational records shown here are fictional visualization data.</span></p>
+            <p><strong>Synthetic demo workspace</strong><span>All projects, users, and operational records shown here are fictional visualization data, not verified BSK City operating records.</span></p>
           </div>}
-          {page === 'Overview' ? <OverviewDashboard projects={scopedProjects} loading={projectsLoading} error={workspaceError} searchTerm={searchTerm} canPlan={canPlan} canViewSiteReports={canViewSiteReports} onNavigate={navigateTo} /> : null}
+          {page === 'Overview' ? <OverviewDashboard projects={scopedProjects} loading={projectsLoading} error={workspaceError} searchTerm={searchTerm} canPlan={canPlan} canViewSiteReports={canViewSiteReports} canViewFinance={['finance-view', 'finance-manage', 'budgets-approve', 'payments-approve'].some((p) => permissions.has(p))} canViewIssues={permissions.has('issues-view') || permissions.has('issues-manage')} organizationId={activeOrganizationId} onNavigate={navigateTo} /> : null}
           {page === 'Projects' ? <ProjectsWorkspacePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} canManage={canManageProjects} canPlan={canPlan} canViewOrganizationHierarchy={canViewOrganizationHierarchy} searchTerm={searchTerm} /> : null}
           {page === 'Planning & Schedule' ? <PlanningPage key={activeOrganizationId} projects={projectOptions} canManage={permissions.has('planning-manage')} /> : null}
-          {page === 'Site Operations' ? <SiteOperationsPage key={activeOrganizationId} projects={projectOptions} canSubmit={permissions.has('site-reports-submit')} canReview={permissions.has('site-reports-review')} canViewConsumption={permissions.has('materials-consumption-view') || permissions.has('materials-consumption-manage')} canManageConsumption={permissions.has('materials-consumption-manage')} /> : null}
+          {page === 'Site Operations' ? <SiteOperationsPage key={activeOrganizationId} projects={projectOptions} canSubmit={permissions.has('site-reports-submit')} canReview={permissions.has('site-reports-review')} canViewConsumption={permissions.has('materials-consumption-view') || permissions.has('materials-consumption-manage')} canManageConsumption={permissions.has('materials-consumption-manage')} canViewObservations={permissions.has('issues-view') || permissions.has('issues-manage') || permissions.has('quality-view') || permissions.has('quality-manage')} canManageObservations={permissions.has('issues-manage') || permissions.has('quality-manage')} /> : null}
           {page === 'Workforce' ? <WorkforcePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} canManage={permissions.has('workforce-manage')} /> : null}
           {page === 'Contractors' ? <ContractorsPage key={activeOrganizationId} organizationId={activeOrganizationId} projects={projectOptions} userId={user.id} canManage={permissions.has('contractors-manage')} canSubmit={permissions.has('contractor-progress-submit')} /> : null}
           {page === 'Inventory' ? <InventoryPage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} canManage={permissions.has('inventory-manage')} canLinkPurchaseRequests={['procurement-view', 'procurement-manage', 'purchase-requests-submit', 'purchase-requests-approve'].some((permission) => permissions.has(permission))} /> : null}
           {page === 'Procurement' ? <ProcurementPage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} permissions={permissions} /> : null}
           {page === 'Finance' ? <FinancePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} permissions={permissions} /> : null}
-          {!['Overview', 'Projects', 'Planning & Schedule', 'Site Operations', 'Workforce', 'Contractors', 'Inventory', 'Procurement', 'Finance'].includes(page) && <section className="module-placeholder"><div className="placeholder-icon"><Icon name="layers" size={24} /></div><span className="eyebrow">WORKFLOW INTEGRATION PENDING</span><h1>{page}</h1><p>This module’s backend is available, but its operational screens are not connected yet.</p><button className="button-secondary" onClick={() => navigateTo('Overview')} type="button"><Icon name="overview" size={16} />Return to overview</button></section>}
+          {page === 'Issues & Risks' ? <GovernancePage key={activeOrganizationId} projects={projectOptions} permissions={permissions} /> : null}
+          {page === 'Documents' ? <DocumentsPage key={activeOrganizationId} projects={projectOptions} organizationId={activeOrganizationId} canManage={permissions.has('documents-manage')} /> : null}
+          {page === 'Reports' ? <ReportsPage key={activeOrganizationId} organizationId={activeOrganizationId} permissions={permissions} /> : null}
+          {page === 'Approvals' ? <ApprovalsPage key={activeOrganizationId} organizationId={activeOrganizationId} projects={projectOptions} permissions={permissions} /> : null}
+          {!['Overview', 'Projects', 'Planning & Schedule', 'Site Operations', 'Workforce', 'Contractors', 'Inventory', 'Procurement', 'Finance', 'Issues & Risks', 'Documents', 'Reports', 'Approvals'].includes(page) && <section className="module-placeholder"><div className="placeholder-icon"><Icon name="layers" size={24} /></div><span className="eyebrow">WORKFLOW INTEGRATION PENDING</span><h1>{page}</h1><p>This module’s backend is available, but its operational screens are not connected yet.</p><button className="button-secondary" onClick={() => navigateTo('Overview')} type="button"><Icon name="overview" size={16} />Return to overview</button></section>}
           <footer className="page-footer"><span>BSK City Construction Operations</span><span>Signed in · {organizationName}</span></footer>
         </main>
       </div>

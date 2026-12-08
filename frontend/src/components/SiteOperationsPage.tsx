@@ -8,6 +8,13 @@ type SiteReport = {
   weather: string; work_summary: string; work_in_progress: string; challenges: string; delays: string
   safety_observations: string; quality_observations: string; supervisor_comment: string; status: string
 }
+type SiteObservation = {
+  id: string; report: string; category: 'quality' | 'safety' | 'issue'; severity: 'low' | 'medium' | 'high' | 'critical'
+  status: 'open' | 'in_progress' | 'resolved'; title: string; description: string; location: string
+  assigned_to: number | null; due_date: string | null; resolution: string; resolved_at: string | null
+  reported_by: number; created_at: string; updated_at: string
+  work_package: string | null; task: string | null
+}
 type MaterialAllocation = {
   id: string; project: string; material_name: string; material_code: string; unit_of_measure: string
   destination_location_name: string; allocated_quantity: string; remaining_quantity: string
@@ -20,7 +27,10 @@ type ReportAttachment = {
   id: string; report: string; kind: 'photo' | 'document'; file_name: string; file_size: number
   description: string; created_at: string
 }
-type Props = { projects: ProjectOption[]; canSubmit: boolean; canReview: boolean; canViewConsumption: boolean; canManageConsumption: boolean }
+type Props = {
+  projects: ProjectOption[]; canSubmit: boolean; canReview: boolean; canViewConsumption: boolean; canManageConsumption: boolean
+  canViewObservations: boolean; canManageObservations: boolean
+}
 
 function messageFor(error: unknown) {
   if (!(error instanceof ApiError)) return 'The site report service could not be reached.'
@@ -40,7 +50,7 @@ function formatFileSize(size: number) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function SiteOperationsPage({ projects, canSubmit, canReview, canViewConsumption, canManageConsumption }: Props) {
+export function SiteOperationsPage({ projects, canSubmit, canReview, canViewConsumption, canManageConsumption, canViewObservations, canManageObservations }: Props) {
   const [reports, setReports] = useState<SiteReport[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -299,6 +309,7 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
       </table></div> : <EmptyState description={canSubmit ? 'Create a draft report to start tracking site activity.' : 'No reports are available in your assigned scope.'} icon="site" title="No site reports" />}
     </section>
     {canViewConsumption && <MaterialConsumptionSection projects={projects} reports={reports} canManage={canManageConsumption} />}
+    {canViewObservations && <SiteObservationsSection projects={projects} reports={reports} canManage={canManageObservations} />}
   </div>
 }
 
@@ -399,5 +410,175 @@ function MaterialConsumptionSection({ projects, reports, canManage }: { projects
     {loading ? <p className="api-loading">Loading material consumption…</p> : consumptions.length ? <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Project</th><th>Date</th><th>Material</th><th>Quantity</th><th>Site report</th><th>Notes</th></tr></thead><tbody>
       {consumptions.map((item) => <tr key={item.id}><td>{projectLabel(item.project)}</td><td>{item.consumption_date}</td><td>{item.material_identifier ? `${item.material_identifier} · ` : ''}{item.material_name}</td><td>{item.quantity} {item.unit}</td><td>{item.report ? reports.find((report) => report.id === item.report)?.report_date ?? 'Linked report' : '—'}</td><td>{item.notes || '—'}</td></tr>)}
     </tbody></table></div> : <EmptyState description="Project consumption appears here after materials are allocated and recorded from the field." icon="inventory" title="No consumption records" />}
+  </section>
+}
+
+const SEVERITY_LABELS: Record<string, string> = { low: 'Low', medium: 'Medium', high: 'High', critical: 'Critical' }
+const CATEGORY_LABELS: Record<string, string> = { quality: 'Quality', safety: 'Safety', issue: 'Site issue' }
+const OBS_STATUS_LABELS: Record<string, string> = { open: 'Open', in_progress: 'In progress', resolved: 'Resolved' }
+
+function SiteObservationsSection({ projects, reports, canManage }: { projects: ProjectOption[]; reports: SiteReport[]; canManage: boolean }) {
+  const [observations, setObservations] = useState<SiteObservation[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [showForm, setShowForm] = useState(false)
+  const [editingId, setEditingId] = useState('')
+  const [categoryFilter, setCategoryFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [formReportId, setFormReportId] = useState('')
+  const projectScope = projects.map((p) => p.id).join(',')
+
+  const reload = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true)
+    try {
+      const projectIds = projectScope.split(',').filter(Boolean)
+      const pages = await Promise.all(
+        projectIds.map((id) => apiList<SiteObservation>(`/api/site/observations/?project=${encodeURIComponent(id)}&page_size=200`, signal))
+      )
+      setObservations(pages.flatMap(unwrapList))
+      setError('')
+    } catch (cause) {
+      if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(messageFor(cause))
+    } finally {
+      if (!signal?.aborted) setLoading(false)
+    }
+  }, [projectScope])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    // oxlint-disable-next-line react/set-state-in-effect -- Observations update after their scoped API requests complete.
+    void reload(controller.signal)
+    return () => controller.abort()
+  }, [reload])
+
+  const draftReports = reports.filter((r) => r.status === 'draft')
+  const projectLabel = (id: string) => projects.find((p) => p.id === id)?.name ?? 'Project'
+  const reportLabel = (id: string) => {
+    const r = reports.find((rep) => rep.id === id)
+    return r ? `${r.report_type} · ${r.report_date}` : 'Report'
+  }
+
+  const visible = observations.filter((obs) => {
+    if (categoryFilter !== 'all' && obs.category !== categoryFilter) return false
+    if (statusFilter !== 'all' && obs.status !== statusFilter) return false
+    return true
+  })
+
+  async function createObservation(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSaving(true); setError(''); setNotice('')
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries())
+    try {
+      const saved = await apiRequest<SiteObservation>('/api/site/observations/', {
+        method: 'POST',
+        body: JSON.stringify({
+          report: values.report,
+          category: values.category,
+          severity: values.severity,
+          title: values.title,
+          description: values.description,
+          location: values.location || '',
+          due_date: values.due_date || null,
+        }),
+      })
+      setObservations((current) => [saved, ...current])
+      setShowForm(false)
+      setFormReportId('')
+      setNotice('Observation recorded.')
+    } catch (cause) { setError(messageFor(cause)) }
+    finally { setSaving(false) }
+  }
+
+  async function updateFollowUp(obs: SiteObservation, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSaving(true); setError(''); setNotice('')
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries())
+    try {
+      const updated = await apiRequest<SiteObservation>(`/api/site/observations/${obs.id}/`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: values.status,
+          due_date: values.due_date || null,
+          resolution: values.resolution || '',
+        }),
+      })
+      setObservations((current) => current.map((item) => item.id === updated.id ? updated : item))
+      setEditingId('')
+      setNotice('Observation updated.')
+    } catch (cause) { setError(messageFor(cause)) }
+    finally { setSaving(false) }
+  }
+
+  async function deleteObservation(obs: SiteObservation) {
+    setError(''); setNotice('')
+    try {
+      await apiDelete(`/api/site/observations/${obs.id}/`)
+      setObservations((current) => current.filter((item) => item.id !== obs.id))
+      setNotice('Observation removed.')
+    } catch (cause) { setError(messageFor(cause)) }
+  }
+
+  const linkedReport = (obsReportId: string) => reports.find((r) => r.id === obsReportId)
+
+  return <section className="panel projects-directory">
+    <div className="panel-heading">
+      <div><span className="eyebrow">FIELD OBSERVATIONS</span><h2>Site observations</h2></div>
+      <div className="panel-heading-actions">
+        <span className="record-count">{observations.length} records</span>
+        <label className="filter-control">Category<select aria-label="Filter by category" onChange={(e) => setCategoryFilter(e.target.value)} value={categoryFilter}><option value="all">All categories</option><option value="quality">Quality</option><option value="safety">Safety</option><option value="issue">Site issue</option></select></label>
+        <label className="filter-control">Status<select aria-label="Filter by status" onChange={(e) => setStatusFilter(e.target.value)} value={statusFilter}><option value="all">All statuses</option><option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></label>
+        {canManage && <button className="button-secondary" onClick={() => { setShowForm((open) => !open); setNotice('') }} type="button">{showForm ? 'Close form' : 'Record observation'}</button>}
+      </div>
+    </div>
+    {error && <div className="api-alert" role="alert">{error}<button onClick={() => void reload()} type="button">Retry</button></div>}
+    {notice && <div className="api-notice" role="status">{notice}</div>}
+    {showForm && canManage && <form className="api-form" onSubmit={(event) => void createObservation(event)}>
+      <div className="panel-heading"><div><span className="eyebrow">NEW OBSERVATION</span><h3>Record a site observation</h3></div></div>
+      <div className="api-form-grid">
+        <label>Draft report<select name="report" onChange={(e) => setFormReportId(e.target.value)} required value={formReportId}><option value="">Select a draft report</option>{draftReports.map((r) => <option key={r.id} value={r.id}>{projectLabel(r.project)} · {r.report_type} · {r.report_date}</option>)}</select>{draftReports.length === 0 && <span className="project-meta">Observations require an open draft report.</span>}</label>
+        <label>Category<select name="category" required defaultValue="quality"><option value="quality">Quality</option><option value="safety">Safety</option><option value="issue">Site issue</option></select></label>
+        <label>Severity<select name="severity" required defaultValue="medium"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label>
+        <label>Due date (optional)<input name="due_date" type="date" /></label>
+        <label className="api-form-wide">Title<input maxLength={200} name="title" required placeholder="Brief description of the observation" /></label>
+        <label className="api-form-wide">Description<textarea name="description" required rows={3} placeholder="What was observed? What is the concern?" /></label>
+        <label className="api-form-wide">Location (optional)<input maxLength={255} name="location" placeholder="e.g. Grid B2, north wall" /></label>
+      </div>
+      <div className="api-form-actions"><button className="button-secondary" onClick={() => { setShowForm(false); setFormReportId('') }} type="button">Cancel</button><button className="button-primary" disabled={saving || draftReports.length === 0} type="submit">{saving ? 'Saving…' : 'Save observation'}</button></div>
+    </form>}
+    {loading ? <p className="api-loading">Loading observations…</p> : visible.length ? <div className="table-scroll"><table className="project-table expanded">
+      <thead><tr><th>Category</th><th>Severity</th><th>Title</th><th>Report</th><th>Status</th><th>Due</th><th>Actions</th></tr></thead>
+      <tbody>{visible.map((obs) => {
+        const report = linkedReport(obs.report)
+        const isDraft = report?.status === 'draft'
+        const isEditing = editingId === obs.id
+        return <Fragment key={obs.id}>
+          <tr>
+            <td data-label="Category"><span className={`status-badge ${obs.category}`}>{CATEGORY_LABELS[obs.category]}</span></td>
+            <td data-label="Severity"><span className={`status-badge severity-${obs.severity}`}>{SEVERITY_LABELS[obs.severity]}</span></td>
+            <td data-label="Title"><strong>{obs.title}</strong>{obs.location ? <span className="project-meta">{obs.location}</span> : null}</td>
+            <td data-label="Report">{report ? reportLabel(obs.report) : '—'}</td>
+            <td data-label="Status"><span className={`status-badge ${obs.status}`}>{OBS_STATUS_LABELS[obs.status]}</span></td>
+            <td data-label="Due">{obs.due_date ?? '—'}</td>
+            <td data-label="Actions"><div className="row-actions">
+              {canManage && <button className="text-button" onClick={() => setEditingId(isEditing ? '' : obs.id)} type="button">{isEditing ? 'Close' : 'Follow up'}</button>}
+              {canManage && isDraft && <button className="text-button danger-text" onClick={() => void deleteObservation(obs)} type="button">Remove</button>}
+            </div></td>
+          </tr>
+          {obs.description && <tr className="site-evidence-row"><td colSpan={7}><p className="observation-description">{obs.description}{obs.resolution ? <><br /><strong>Resolution: </strong>{obs.resolution}</> : null}</p></td></tr>}
+          {isEditing && canManage && <tr className="site-evidence-row"><td colSpan={7}>
+            <form className="api-form observation-followup-form" onSubmit={(event) => void updateFollowUp(obs, event)}>
+              <div className="api-form-grid">
+                <label>Status<select defaultValue={obs.status} name="status"><option value="open">Open</option><option value="in_progress">In progress</option><option value="resolved">Resolved</option></select></label>
+                <label>Due date<input defaultValue={obs.due_date ?? ''} name="due_date" type="date" /></label>
+                <label className="api-form-wide">Resolution note{obs.status === 'resolved' || <span className="project-meta"> (required when resolving)</span>}<textarea defaultValue={obs.resolution} name="resolution" rows={2} /></label>
+              </div>
+              <div className="api-form-actions"><button className="button-secondary" onClick={() => setEditingId('')} type="button">Cancel</button><button className="button-primary" disabled={saving} type="submit">{saving ? 'Saving…' : 'Save follow-up'}</button></div>
+            </form>
+          </td></tr>}
+        </Fragment>
+      })}</tbody>
+    </table></div> : <EmptyState description={canManage ? 'Record quality, safety, or site issue observations against a draft report.' : 'No observations have been recorded in your assigned scope.'} icon="issues" title="No observations" />}
   </section>
 }

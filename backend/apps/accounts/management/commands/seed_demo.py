@@ -1,4 +1,4 @@
-from datetime import time, timedelta
+from datetime import date, time, timedelta
 from decimal import Decimal
 from struct import pack
 from zlib import compress, crc32
@@ -17,8 +17,10 @@ from apps.finance.models import (
     ApprovalDefinition,
     BudgetCategory,
     Expense,
+    PaymentRequest,
     ProjectBudget,
 )
+from apps.finance.approval_workflow import active_request_for, create_approval_request
 from apps.issues.models import Issue, Risk
 from apps.inventory.models import Material, MaterialAllocation, StockBalance, StockLocation
 from apps.inventory.services import consume_material_allocation, create_material_allocation
@@ -97,11 +99,18 @@ class Command(BaseCommand):
                 "is_active": True,
             },
         )
-        Department.objects.update_or_create(
-            organization=organization,
-            code="demo-projects",
-            defaults={"name": "Demo Projects Department", "is_active": True},
-        )
+        demo_departments = {}
+        for code, name in (
+            ("demo-projects", "Demo Projects Department"),
+            ("demo-building", "Demo Building Works Department"),
+            ("demo-utilities", "Demo Utilities Department"),
+            ("demo-commercial", "Demo Commercial Works Department"),
+        ):
+            demo_departments[code], _ = Department.objects.update_or_create(
+                organization=organization,
+                code=code,
+                defaults={"name": name, "is_active": True},
+            )
         document_categories = {}
         for code, name in (
             ("drawings", "Drawings"),
@@ -233,7 +242,7 @@ class Command(BaseCommand):
                     "location": "Kpeve Demo Site",
                     "project_manager": users["project-manager"],
                     "start_date": today - timedelta(days=90),
-                    "planned_completion_date": today + timedelta(days=180),
+                    "planned_completion_date": today - timedelta(days=14) if code == "DEMO-UTL-001" else today + timedelta(days=180),
                     "status": status,
                     "priority": priority,
                     "approved_budget": budget,
@@ -367,7 +376,7 @@ class Command(BaseCommand):
                         "status": "completed" if package_status == "completed" else "in_progress" if package_status == "in_progress" else "not_started",
                         "priority": "high" if package_status == "in_progress" else "medium",
                         "start_date": today - timedelta(days=30),
-                        "planned_completion_date": today + timedelta(days=30),
+                        "planned_completion_date": today - timedelta(days=3) if project_code == "DEMO-UTL-001" and package_code_suffix == "WP-02" else today + timedelta(days=30),
                         "progress_percent": 100 if package_status == "completed" else 55 if package_status == "in_progress" else 0,
                         "is_active": True,
                     },
@@ -399,7 +408,7 @@ class Command(BaseCommand):
                     "work_package": project.work_packages.filter(sequence=2).first(),
                     "name": f"{project.name} - Demo Control Milestone",
                     "description": "Synthetic milestone for visualization.",
-                    "target_date": today + timedelta(days=45),
+                    "target_date": today + timedelta(days=14) if project_code == "DEMO-RD-001" else today + timedelta(days=45),
                     "achieved_date": None,
                     "status": "at_risk" if project.status == "at_risk" else "planned",
                     "is_active": True,
@@ -446,12 +455,14 @@ class Command(BaseCommand):
             organization=organization,
             name__startswith="Demo ",
         ).update(is_active=False)
+        budget_categories = {}
         for index, project in enumerate(projects.values(), start=1):
             budget_category, _ = BudgetCategory.objects.update_or_create(
                 organization=organization,
                 code=f"demo-{index}",
                 defaults={"name": f"Demo Category {index}", "description": "Synthetic budget category.", "is_active": True},
             )
+            budget_categories[project.code] = budget_category
             budget, _ = ProjectBudget.objects.update_or_create(
                 project=project,
                 defaults={
@@ -495,6 +506,48 @@ class Command(BaseCommand):
                         "created_by": users["finance-officer"],
                     },
                 )
+
+        road_project = projects["DEMO-RD-001"]
+        road_budget_category = budget_categories[road_project.code]
+        month_index = today.year * 12 + today.month - 1 - 5
+        for offset in range(6):
+            current_month = month_index + offset
+            year = current_month // 12
+            month = current_month % 12 + 1
+            incurred_on = date(year, month, min(today.day, 28))
+            Expense.objects.update_or_create(
+                project=road_project,
+                reference=f"DEMO-EXP-TREND-{year:04d}{month:02d}",
+                defaults={
+                    "category": road_budget_category,
+                    "description": "Synthetic monthly road works expenditure for dashboard trend.",
+                    "amount": Decimal("12500.00") + Decimal(offset * 1750),
+                    "incurred_on": incurred_on,
+                    "status": Expense.Status.APPROVED,
+                    "created_by": users["finance-officer"],
+                    "reviewed_by": users["project-manager"],
+                },
+            )
+
+        pending_payment, _ = PaymentRequest.objects.update_or_create(
+            project=road_project,
+            invoice_reference="DEMO-PAY-001",
+            defaults={
+                "category": road_budget_category,
+                "contract": None,
+                "payee_name": "Demo Road Works Supplier",
+                "description": "Synthetic outstanding payment request for dashboard demonstration.",
+                "amount": Decimal("18500.00"),
+                "requested_on": today - timedelta(days=3),
+                "due_date": today + timedelta(days=12),
+                "status": PaymentRequest.Status.SUBMITTED,
+                "requested_by": users["finance-officer"],
+                "reviewed_by": None,
+                "decision_note": "",
+            },
+        )
+        if not active_request_for(pending_payment):
+            create_approval_request(pending_payment, users["finance-officer"])
 
         supplier, _ = Supplier.objects.update_or_create(
             organization=organization,
@@ -746,7 +799,9 @@ class Command(BaseCommand):
                 organization=organization,
                 employee_id=f"DEMO-WKR-{index:03}",
                 defaults={
-                    "department": Department.objects.filter(organization=organization).first(),
+                    "department": demo_departments[(
+                        "demo-projects", "demo-building", "demo-utilities", "demo-commercial"
+                    )[index - 1]],
                     "first_name": f"Worker",
                     "last_name": f"{index}",
                     "job_title": "Demo Construction Worker",

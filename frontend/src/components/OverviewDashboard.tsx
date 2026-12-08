@@ -17,6 +17,20 @@ type Schedule = {
   milestones: { id: string; name: string; target_date: string; achieved_date: string | null; status: string }[]
 }
 type SiteReport = { id: string; project: string; report_type: string; report_date: string; status: string; updated_at: string }
+type ExecutiveSummary = {
+  projects: { total: number; active: number; delayed: number; at_risk: number; completed: number; planning: number; on_hold: number; status_counts: Record<string, number> }
+  tasks: { total: number; completed: number; overdue: number; overall_progress_percent: number | null } | null
+  projects_awaiting_approval: number | null
+  upcoming_milestones: number | null
+  pending_site_reports: number | null
+  finance: {
+    approved_budget: string; total_expenditure: string; pending_payment_requests: string
+    remaining_budget: string; utilization_percent: number | null; pending_approvals: number
+    expenditure_trend: { month: string; amount: string }[]
+  } | null
+  issues: { open_issues: number; critical_issues: number; escalated_issues: number; open_risks: number; high_risks: number } | null
+  procurement: { pending_purchase_requests: number; active_purchase_orders: number } | null
+}
 type DashboardProps = {
   projects: Project[]
   loading: boolean
@@ -24,6 +38,9 @@ type DashboardProps = {
   searchTerm: string
   canPlan: boolean
   canViewSiteReports: boolean
+  canViewFinance: boolean
+  canViewIssues: boolean
+  organizationId: string
   onNavigate: (page: string) => void
 }
 
@@ -44,11 +61,20 @@ function reportLabel(report: SiteReport) {
   return `${report.report_type.replaceAll('_', ' ')} report draft updated`
 }
 
-export function OverviewDashboard({ projects, loading, error, searchTerm, canPlan, canViewSiteReports, onNavigate }: DashboardProps) {
+function formatGhs(value: string) {
+  const num = parseFloat(value)
+  if (isNaN(num)) return 'GH₵ —'
+  return `GH₵ ${num.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+}
+
+export function OverviewDashboard({ projects, loading, error, searchTerm, canPlan, canViewSiteReports, canViewFinance, canViewIssues, organizationId, onNavigate }: DashboardProps) {
   const [scheduleResult, setScheduleResult] = useState<{ scope: string; data: Record<string, Schedule> }>({ scope: '', data: {} })
   const [reportResult, setReportResult] = useState<{ scope: string; data: SiteReport[] }>({ scope: '', data: [] })
+  const [summaryResult, setSummaryResult] = useState<{ organization: string; data: ExecutiveSummary | null } | null>(null)
   const [currentDate] = useState(() => new Date())
   const projectIds = projects.map((project) => project.id).join(',')
+  const summaryLoading = summaryResult?.organization !== organizationId
+  const summary = !summaryLoading ? summaryResult?.data ?? null : null
   const scheduleLoaded = !canPlan || !projects.length || scheduleResult.scope === projectIds
   const schedules = canPlan && scheduleResult.scope === projectIds ? scheduleResult.data : {}
   const reports = canViewSiteReports && reportResult.scope === projectIds ? reportResult.data : []
@@ -75,14 +101,25 @@ export function OverviewDashboard({ projects, loading, error, searchTerm, canPla
     return () => controller.abort()
   }, [projectIds, canPlan, canViewSiteReports, projects])
 
+  useEffect(() => {
+    const controller = new AbortController()
+    const query = organizationId ? `?organization=${encodeURIComponent(organizationId)}` : ''
+    apiRequest<ExecutiveSummary>(`/api/reports/executive-summary/${query}`, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setSummaryResult({ organization: organizationId, data }) })
+      .catch((cause: unknown) => {
+        if (!(cause instanceof DOMException && cause.name === 'AbortError')) setSummaryResult({ organization: organizationId, data: null })
+      })
+    return () => controller.abort()
+  }, [organizationId])
+
   const filteredProjects = useMemo(() => {
     const query = searchTerm.trim().toLowerCase()
     return query ? projects.filter((project) => `${project.name} ${project.code} ${project.status}`.toLowerCase().includes(query)) : projects
   }, [projects, searchTerm])
   const allTasks = Object.values(schedules).flatMap((schedule) => schedule.tasks)
   const averageProgress = allTasks.length ? Math.round(allTasks.reduce((sum, task) => sum + task.progress_percent, 0) / allTasks.length) : null
+  const overallProgress = summary?.tasks?.overall_progress_percent ?? averageProgress
   const activeProjects = projects.filter((project) => ['in_progress', 'at_risk'].includes(project.status)).length
-  const atRisk = projects.filter((project) => project.status === 'at_risk').length
   const today = localDay(currentDate)
   const endDate = new Date(today); endDate.setDate(endDate.getDate() + 30)
   const upcomingMilestones = Object.entries(schedules).flatMap(([projectId, schedule]) => schedule.milestones
@@ -90,7 +127,6 @@ export function OverviewDashboard({ projects, loading, error, searchTerm, canPla
     .filter((milestone) => { const date = new Date(`${milestone.target_date}T00:00:00`); return date >= today && date <= endDate })
     .map((milestone) => ({ ...milestone, project: projects.find((item) => item.id === projectId) })))
     .sort((a, b) => a.target_date.localeCompare(b.target_date))
-  const upcomingCount = upcomingMilestones.length
   const statusGroups = [
     { label: 'Planning', status: ['planning'], tone: 'amber' },
     { label: 'In progress', status: ['in_progress', 'at_risk'], tone: 'blue' },
@@ -112,18 +148,19 @@ export function OverviewDashboard({ projects, loading, error, searchTerm, canPla
       icon: project.status === 'at_risk' ? 'alert' as const : 'projects' as const,
     }))
   const chartProjects = projects.map((project) => ({ project, progress: Object.values(schedules[project.id]?.tasks ?? []).length ? Math.round(schedules[project.id].tasks.reduce((sum, task) => sum + task.progress_percent, 0) / schedules[project.id].tasks.length) : 0 })).slice(0, 12)
-  const averageLabel = canPlan ? scheduleLoaded ? averageProgress === null ? '—' : `${averageProgress}%` : '…' : '—'
-  const milestoneLabel = canPlan ? scheduleLoaded ? String(upcomingCount).padStart(2, '0') : '…' : '—'
   const todayLabel = currentDate.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' })
+  const summaryVal = (val: string | undefined) => summaryLoading ? '…' : val ? formatGhs(val) : '—'
+  const summaryNum = (val: number | undefined) => summaryLoading ? '…' : val !== undefined ? String(val).padStart(2, '0') : '—'
+  const trendMax = Math.max(1, ...(summary?.finance?.expenditure_trend.map((item) => parseFloat(item.amount) || 0) ?? []))
 
   return <div className="dashboard-page">
     <div className="page-heading"><div><span className="eyebrow">PORTFOLIO OVERVIEW</span><h1>Construction operations</h1><p>Monitor project delivery, upcoming milestones, and site activity.</p></div><div className="heading-date"><Icon name="calendar" size={17} /><span>{todayLabel}</span></div></div>
     {error && <div className="api-alert" role="alert">{error}</div>}
     <section aria-label="Portfolio summary" className="metric-grid">
-      <MetricCard change={`${projects.length} projects in your scope`} icon="projects" label="Active projects" tone="amber" value={loading ? '…' : String(activeProjects).padStart(2, '0')} />
-      <MetricCard change={canPlan ? `${allTasks.length} planned tasks` : 'Planning access required'} icon="trend" label="Average progress" tone="green" value={averageLabel} />
-      <MetricCard change={atRisk ? 'Review recommended' : 'No current risk flags'} icon="alert" label="Projects at risk" tone="red" value={loading ? '…' : String(atRisk).padStart(2, '0')} />
-      <MetricCard change="Next 30 days" icon="calendar" label="Upcoming milestones" tone="blue" value={milestoneLabel} />
+      <MetricCard change="In your authorized scope" icon="projects" label="Total projects" tone="blue" value={loading || summaryLoading ? '…' : String(summary?.projects.total ?? projects.length).padStart(2, '0')} />
+      <MetricCard change="In progress or at risk" icon="trend" label="Active projects" tone="amber" value={loading || summaryLoading ? '…' : String(summary?.projects.active ?? activeProjects).padStart(2, '0')} />
+      <MetricCard change="Marked complete in project records" icon="alert" label="Completed projects" tone="green" value={loading || summaryLoading ? '…' : String(summary?.projects.completed ?? projects.filter((project) => project.status === 'completed').length).padStart(2, '0')} />
+      <MetricCard change="Past planned completion date" icon="calendar" label="Delayed projects" tone="red" value={summaryLoading ? '…' : summary ? String(summary.projects.delayed).padStart(2, '0') : '—'} />
     </section>
     <div className="dashboard-grid">
       <section className="panel projects-panel"><div className="panel-heading"><div><span className="eyebrow">PORTFOLIO</span><h2>Project overview</h2></div><button className="text-button" onClick={() => onNavigate('Projects')} type="button">View projects <Icon name="arrow-up-right" size={15} /></button></div>
@@ -134,7 +171,7 @@ export function OverviewDashboard({ projects, loading, error, searchTerm, canPla
         })}</tbody></table></div> : <EmptyState description="No project records match this search in your organization." icon="projects" title="No projects found" />}
       </section>
       <section className="panel progress-panel"><div className="panel-heading"><div><span className="eyebrow">DELIVERY</span><h2>Progress snapshot</h2></div><span className="demo-mini-tag">LIVE DATA</span></div>
-        <div className="progress-summary"><div className="progress-ring" style={{ background: `conic-gradient(var(--accent) 0 ${averageProgress ?? 0}%, #2c3740 ${averageProgress ?? 0}% 100%)` }}><span>{averageProgress ?? '—'}<small>{averageProgress === null ? '' : '%'}</small></span></div><div><strong>{canPlan ? 'Average task completion' : 'Planning access required'}</strong><span>{canPlan ? `${allTasks.length} tasks across ${Object.keys(schedules).length} projects` : 'Your role does not include planning data'}</span></div></div>
+        <div className="progress-summary"><div className="progress-ring" style={{ background: `conic-gradient(var(--accent) 0 ${overallProgress ?? 0}%, #2c3740 ${overallProgress ?? 0}% 100%)` }}><span>{overallProgress ?? '—'}<small>{overallProgress === null ? '' : '%'}</small></span></div><div><strong>{canPlan ? 'Overall task progress' : 'Planning access required'}</strong><span>{canPlan ? `${summary?.tasks?.total ?? allTasks.length} tasks across ${Object.keys(schedules).length || projects.length} projects` : 'Your role does not include planning data'}</span></div></div>
         <div className="progress-legend">{statusGroups.map((group) => <div key={group.label}><span className={`legend-dot ${group.tone}`} />{group.label}<strong>{projects.length ? `${Math.round(group.count / projects.length * 100)}%` : '0%'}</strong></div>)}</div>
         <div aria-label="Live task progress by project" className="mini-chart">{chartProjects.length ? chartProjects.map(({ project, progress }) => <span key={project.id} title={`${project.name}: ${canPlan && scheduleLoaded ? `${progress}%` : 'No planning data'}`} style={{ height: `${canPlan && scheduleLoaded ? Math.max(progress, 4) : 8}%` }} />) : <span className="chart-empty" />}</div><div className="chart-caption"><span>Projects in scope</span><span>Task completion</span></div>
       </section>
@@ -145,6 +182,48 @@ export function OverviewDashboard({ projects, loading, error, searchTerm, canPla
         {updates.length ? <ul className="activity-list">{updates.map((update) => <Activity key={update.id} icon={update.icon} title={update.title} detail={update.detail} tone={update.tone} />)}</ul> : <p className="api-empty">No recent updates in your project scope.</p>}
       </section>
     </div>
+    {(canViewFinance || canViewIssues || summary?.procurement || (summary && summary.projects_awaiting_approval !== null)) && <div className="dashboard-grid dashboard-grid-secondary">
+      {canViewFinance && <section className="panel finance-summary-panel">
+        <div className="panel-heading"><div><span className="eyebrow">FINANCE</span><h2>Budget position</h2></div><button className="text-button" onClick={() => onNavigate('Finance')} type="button">View finance <Icon name="arrow-up-right" size={15} /></button></div>
+        {summary?.finance ? <><div className="finance-kpi-grid">
+          <div className="finance-kpi"><span>Approved budget</span><strong>{summaryVal(summary.finance.approved_budget)}</strong></div>
+          <div className="finance-kpi"><span>Total expenditure</span><strong>{summaryVal(summary.finance.total_expenditure)}</strong></div>
+          <div className="finance-kpi"><span>Pending payments</span><strong>{summaryVal(summary.finance.pending_payment_requests)}</strong></div>
+          <div className="finance-kpi"><span>Remaining budget</span><strong className={parseFloat(summary.finance.remaining_budget) < 0 ? 'value-negative' : ''}>{summaryVal(summary.finance.remaining_budget)}</strong></div>
+          {summary.finance.utilization_percent !== null && <div className="finance-kpi finance-kpi-wide">
+            <span>Budget utilisation</span>
+            <div className="budget-utilisation-bar"><div className="progress-track"><span style={{ width: `${Math.min(summary.finance.utilization_percent, 100)}%`, background: summary.finance.utilization_percent > 90 ? 'var(--red)' : summary.finance.utilization_percent > 70 ? 'var(--accent)' : 'var(--green)' }} /></div><strong>{summary.finance.utilization_percent}%</strong>
+            </div>
+          </div>}
+          {summary.finance.pending_approvals > 0 && <div className="finance-kpi finance-kpi-wide finance-kpi-alert"><Icon name="alert" size={15} /><span><strong>{summary.finance.pending_approvals}</strong> approval{summary.finance.pending_approvals !== 1 ? 's' : ''} pending review</span><button className="text-button" onClick={() => onNavigate('Finance')} type="button">Review</button></div>}
+        </div><div className="expenditure-trend"><span className="eyebrow">MONTHLY RECORDED EXPENDITURE · SIX MONTHS</span><div aria-label="Monthly expenditure trend" className="trend-bars">{summary.finance.expenditure_trend.map((item) => {
+          const value = parseFloat(item.amount) || 0
+          const month = new Date(`${item.month}-01T00:00:00`)
+          return <div aria-label={`${month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}: ${formatGhs(item.amount)}`} className="trend-bar-column" key={item.month} title={`${month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}: ${formatGhs(item.amount)}`}><span className="trend-bar-value">{value ? `GH₵ ${new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(value)}` : '—'}</span><span className="trend-bar-track"><span style={{ height: `${value ? Math.max(5, value / trendMax * 100) : 0}%` }} /></span><span className="trend-bar-month">{month.toLocaleDateString(undefined, { month: 'short' })}</span></div>
+        })}</div></div></> : <p className="api-empty">{summaryLoading ? 'Loading financial summary…' : 'No approved budgets in your finance scope.'}</p>}
+      </section>}
+      {canViewIssues && <section className="panel issues-summary-panel">
+        <div className="panel-heading"><div><span className="eyebrow">GOVERNANCE</span><h2>Issues &amp; risks</h2></div><button className="text-button" onClick={() => onNavigate('Issues & Risks')} type="button">View register <Icon name="arrow-up-right" size={15} /></button></div>
+        {summary?.issues ? <div className="issues-kpi-grid">
+          <div className="issues-kpi"><span>Open issues</span><strong>{summaryNum(summary.issues.open_issues)}</strong></div>
+          <div className="issues-kpi"><span>Critical issues</span><strong className={summary.issues.critical_issues > 0 ? 'value-negative' : ''}>{summaryNum(summary.issues.critical_issues)}</strong></div>
+          <div className="issues-kpi"><span>Escalated</span><strong className={summary.issues.escalated_issues > 0 ? 'value-negative' : ''}>{summaryNum(summary.issues.escalated_issues)}</strong></div>
+          <div className="issues-kpi"><span>Open risks</span><strong>{summaryNum(summary.issues.open_risks)}</strong></div>
+          <div className="issues-kpi"><span>High risks</span><strong className={summary.issues.high_risks > 0 ? 'value-amber' : ''}>{summaryNum(summary.issues.high_risks)}</strong></div>
+        </div> : <p className="api-empty">{summaryLoading ? 'Loading governance summary…' : 'No issues or risks in your assigned scope.'}</p>}
+      </section>}
+      {summary && summary.projects_awaiting_approval !== null && <section className="panel approvals-summary-panel">
+        <div className="panel-heading"><div><span className="eyebrow">APPROVALS</span><h2>Items awaiting review</h2></div><button className="text-button" onClick={() => onNavigate('Finance')} type="button">Review queue <Icon name="arrow-up-right" size={15} /></button></div>
+        <div className="issues-kpi-grid"><div className="issues-kpi"><span>Projects with pending approvals</span><strong>{summaryNum(summary.projects_awaiting_approval)}</strong></div></div>
+      </section>}
+      {summary?.procurement && <section className="panel procurement-summary-panel">
+        <div className="panel-heading"><div><span className="eyebrow">PROCUREMENT</span><h2>Supply activity</h2></div><button className="text-button" onClick={() => onNavigate('Procurement')} type="button">View procurement <Icon name="arrow-up-right" size={15} /></button></div>
+        <div className="issues-kpi-grid">
+          <div className="issues-kpi"><span>Pending purchase requests</span><strong>{summaryNum(summary.procurement.pending_purchase_requests)}</strong></div>
+          <div className="issues-kpi"><span>Active purchase orders</span><strong>{summaryNum(summary.procurement.active_purchase_orders)}</strong></div>
+        </div>
+      </section>}
+    </div>}
   </div>
 }
 

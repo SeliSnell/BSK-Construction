@@ -41,9 +41,14 @@ INSTALLED_APPS = [
     "apps.issues.apps.IssuesConfig",
     "apps.quality.apps.QualityConfig",
     "apps.documents.apps.DocumentsConfig",
+    "apps.reporting.apps.ReportingConfig",
 ]
 
 REST_FRAMEWORK = {
+    # The reporting API uses `format` to select a downloadable file type. Leave
+    # DRF's query-string renderer override disabled so `?format=pdf|xlsx` reaches
+    # the view instead of triggering a renderer lookup and a 404.
+    "URL_FORMAT_OVERRIDE": None,
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework_simplejwt.authentication.JWTAuthentication",
     ],

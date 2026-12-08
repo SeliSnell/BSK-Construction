@@ -14,14 +14,14 @@ type ContractorPayment = { id: string; payment_request: string; contract: string
 type ApprovalDefinition = { id: string; name: string; record_type: string; minimum_amount: string; maximum_amount: string | null; approver_permission: string; approval_level: number; is_active: boolean }
 type ApprovalDecision = { decision: string; reviewer_name: string; comment: string; decided_at: string }
 type ApprovalStep = { id: string; definition_name: string; approval_level: number; approver_permission: string; status: string; decision: ApprovalDecision | null }
-type ApprovalRequest = { id: string; project: string; project_name: string; record_type: string; source_label: string; amount: string; status: string; current_level: number; requester_name: string; submitted_at: string; steps: ApprovalStep[]; can_decide: boolean; can_cancel: boolean }
+export type ApprovalRequest = { id: string; organization: string; project: string; project_name: string; record_type: string; source_label: string; amount: string; status: string; current_level: number; requester_name: string; submitted_at: string; steps: ApprovalStep[]; can_decide: boolean; can_cancel: boolean }
 type FinancialSummary = { project_id: string; project_code: string; project_name: string; currency: string; original_approved_budget: string; approved_revision_count: number; approved_revision_adjustment: string; current_approved_budget: string; approved_expenses: string; contractor_payments_recorded: string; total_recorded_expenditure: string; pending_payment_request_count: number; pending_payment_request_amount: string; approved_unpaid_payment_request_count: number; approved_unpaid_payment_request_amount: string; remaining_budget: string; budget_utilization_percentage: string | null }
 type Props = { organizationId: string; organizationName: string; projects: Project[]; permissions: Set<string> }
 type Tab = 'summary' | 'approval-queue' | 'categories' | 'budgets' | 'allocations' | 'revisions' | 'expenses' | 'payments' | 'paid' | 'approvals'
 type FinanceRecordTab = Exclude<Tab, 'summary' | 'approval-queue'>
 type EditableResource = 'budget-categories' | 'budgets' | 'budget-lines' | 'expenses' | 'payment-requests' | 'approval-definitions'
 type FinanceEdit = { tab: FinanceRecordTab; resource: EditableResource; id: string; values: Record<string, string> }
-type ApprovalAction = 'approve' | 'reject' | 'return'
+export type ApprovalAction = 'approve' | 'reject' | 'return'
 
 function errMessage(error: unknown) {
   if (!(error instanceof ApiError)) return 'The finance service could not be reached.'
@@ -251,7 +251,7 @@ function FinancialSummary({ summaries }: { summaries: FinancialSummary[] }) {
   </>
 }
 
-function ApprovalQueue(props: { requests: ApprovalRequest[]; busyId: string; onDecision: (id: string, action: ApprovalAction, comment: string) => Promise<boolean>; onCancel: (id: string) => Promise<boolean> }) {
+export function ApprovalQueue(props: { requests: ApprovalRequest[]; busyId: string; onDecision: (id: string, action: ApprovalAction, comment: string) => Promise<boolean>; onCancel: (id: string) => Promise<boolean> }) {
   const [filter, setFilter] = useState<'all' | 'actionable'>('all')
   const [reviewingId, setReviewingId] = useState('')
   const [comment, setComment] = useState('')
@@ -282,12 +282,12 @@ function ApprovalQueue(props: { requests: ApprovalRequest[]; busyId: string; onD
     </div>
     {visibleRequests.length ? <div className="table-scroll"><table className="project-table expanded finance-approval-table"><thead><tr><th>Project / record</th><th>Requested by</th><th>Amount</th><th>Status</th><th>Routing and history</th><th>Actions</th></tr></thead><tbody>
       {visibleRequests.map((request) => <tr key={request.id}>
-        <td><strong>{request.project_name}</strong><small className="finance-summary-detail">{request.record_type.replaceAll('_', ' ')} · {request.source_label || 'Finance record'}</small><small className="finance-summary-detail">Submitted {new Date(request.submitted_at).toLocaleDateString('en-GH')}</small></td>
-        <td>{request.requester_name || 'Unknown requester'}</td>
-        <td>{financeMoney(request.amount)}</td>
-        <td><span className={`status-badge ${request.status.replaceAll('_', '-')}`}>{request.status.replaceAll('_', ' ')}</span><small className="finance-summary-detail">Current level {request.current_level}</small></td>
-        <td><details className="finance-approval-history"><summary>{request.steps.length} approval {request.steps.length === 1 ? 'step' : 'steps'}</summary><ol>{request.steps.map((step) => <li key={step.id}><strong>Level {step.approval_level} · {step.definition_name}</strong><span className="finance-summary-detail">{step.approver_permission.replaceAll('-', ' ')} · {step.status.replaceAll('_', ' ')}</span>{step.decision && <span className="finance-summary-detail">{step.decision.decision.replaceAll('_', ' ')} by {step.decision.reviewer_name || 'reviewer'} · {new Date(step.decision.decided_at).toLocaleDateString('en-GH')}{step.decision.comment ? ` · “${step.decision.comment}”` : ''}</span>}</li>)}</ol></details></td>
-        <td><div className="finance-approval-actions">
+        <td data-label="Project / record"><strong>{request.project_name}</strong><small className="finance-summary-detail">{request.record_type.replaceAll('_', ' ')} · {request.source_label || 'Finance record'}</small><small className="finance-summary-detail">Submitted {new Date(request.submitted_at).toLocaleDateString('en-GH')}</small></td>
+        <td data-label="Requested by">{request.requester_name || 'Unknown requester'}</td>
+        <td data-label="Amount">{financeMoney(request.amount)}</td>
+        <td data-label="Status"><span className={`status-badge ${request.status.replaceAll('_', '-')}`}>{request.status.replaceAll('_', ' ')}</span><small className="finance-summary-detail">Current level {request.current_level}</small></td>
+        <td data-label="Routing and history"><details className="finance-approval-history"><summary>{request.steps.length} approval {request.steps.length === 1 ? 'step' : 'steps'}</summary><ol>{request.steps.map((step) => <li key={step.id}><strong>Level {step.approval_level} · {step.definition_name}</strong><span className="finance-summary-detail">{step.approver_permission.replaceAll('-', ' ')} · {step.status.replaceAll('_', ' ')}</span>{step.decision && <span className="finance-summary-detail">{step.decision.decision.replaceAll('_', ' ')} by {step.decision.reviewer_name || 'reviewer'} · {new Date(step.decision.decided_at).toLocaleDateString('en-GH')}{step.decision.comment ? ` · “${step.decision.comment}”` : ''}</span>}</li>)}</ol></details></td>
+        <td data-label="Actions"><div className="finance-approval-actions">
           {request.can_decide && <button className="text-button" disabled={props.busyId === request.id} onClick={() => { setReviewingId(reviewingId === request.id ? '' : request.id); setComment(''); setCommentError('') }} type="button">{reviewingId === request.id ? 'Close review' : 'Review request'}</button>}
           {request.can_cancel && <button className="text-button danger-text" disabled={props.busyId === request.id} onClick={() => setConfirmCancelId(confirmCancelId === request.id ? '' : request.id)} type="button">Cancel request</button>}
           {reviewingId === request.id && request.can_decide && <div className="review-controls"><label>Decision note (required to reject or return)<textarea aria-label={`Decision note for ${request.source_label || request.record_type}`} onChange={(event) => { setComment(event.target.value); setCommentError('') }} rows={3} value={comment} /></label>{commentError && <span className="finance-validation-error" role="alert">{commentError}</span>}<div className="row-actions"><button className="text-button" disabled={props.busyId === request.id} onClick={() => void submitDecision(request, 'approve')} type="button">Approve</button><button className="text-button danger-text" disabled={props.busyId === request.id} onClick={() => void submitDecision(request, 'return')} type="button">Return</button><button className="text-button danger-text" disabled={props.busyId === request.id} onClick={() => void submitDecision(request, 'reject')} type="button">Reject</button></div></div>}
