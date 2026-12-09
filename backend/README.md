@@ -17,7 +17,9 @@ python manage.py runserver
 
 Without `DB_ENGINE`, the backend uses SQLite for a lightweight local startup. Docker Compose configures PostgreSQL, Redis, and Celery for the application stack.
 
-`DJANGO_DEBUG` defaults to enabled for local development. Before running with debug disabled, set `DJANGO_SECRET_KEY` to a secure environment-provided value and configure `DJANGO_ALLOWED_HOSTS`. Do not use the development fallback secret in a deployed environment.
+`DJANGO_DEBUG` defaults to enabled for local development. With debug disabled, startup fails unless the deployment provides a unique `DJANGO_SECRET_KEY` of at least 50 characters, disables `ALLOW_PUBLIC_SIGNUP`, sets a non-development `POSTGRES_PASSWORD`, configures explicit `DJANGO_ALLOWED_HOSTS`, and provides `DJANGO_CACHE_URL` for shared Redis throttling. The Compose defaults remain for trusted local development only. Login is limited to 10 attempts per minute and token refresh to 60 per minute; deploy multiple backend instances with the shared Redis cache so limits apply across instances.
+
+Before deployment, also configure HTTPS termination and secure cookie, HSTS, and proxy settings for the actual hosting environment. `python manage.py check --deploy` reports those transport-related checks; they are part of P7-08 because the proxy and TLS topology must be known before enabling them safely. Access and refresh tokens are currently held in browser `sessionStorage`, so preventing script injection in the frontend remains an important defense.
 
 ## Docker Compose
 
@@ -50,6 +52,8 @@ Create and apply schema migrations from the project root:
 docker compose run --rm backend python manage.py makemigrations --check --dry-run
 docker compose run --rm backend python manage.py migrate
 ```
+
+The full rollback round-trip is verified by `tests.test_migration_rollback`. Run it with `docker compose run --rm backend python manage.py test tests.test_migration_rollback`; Django creates an isolated test database, reverses its complete migration graph, reapplies the leaf migrations, and then discards the test database. Do not use `migrate <app> zero` on a shared or seeded development database as a rollback test.
 
 Use the root `test.ps1` helper for tests. It requires explicit Django test labels, so normal runs stay focused; a full suite run requires the explicit `-All` switch:
 

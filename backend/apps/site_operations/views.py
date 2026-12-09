@@ -48,6 +48,9 @@ class SiteReportPermission(BasePermission):
     message = "You do not have permission to access this site report."
 
     def has_permission(self, request, view) -> bool:
+        if not request.user.is_authenticated:
+            return False
+
         if getattr(view, "action", None) == "review":
             permission_code = "site-reports-review"
         elif getattr(view, "action", None) in {
@@ -1106,14 +1109,21 @@ class SiteReportAttachmentViewSet(viewsets.ModelViewSet):
         ).distinct()
 
     def perform_create(self, serializer):
-        attachment = serializer.save(uploaded_by=self.request.user)
-        record_model_change(
-            actor=self.request.user,
-            entity=attachment,
-            action=AuditAction.CREATE,
-            organization_id=attachment.report.project.organization_id,
-            project_id=attachment.report.project_id,
-        )
+        attachment = None
+        try:
+            with transaction.atomic():
+                attachment = serializer.save(uploaded_by=self.request.user)
+                record_model_change(
+                    actor=self.request.user,
+                    entity=attachment,
+                    action=AuditAction.CREATE,
+                    organization_id=attachment.report.project.organization_id,
+                    project_id=attachment.report.project_id,
+                )
+        except Exception:
+            if attachment is not None:
+                default_storage.delete(attachment.storage_name)
+            raise
 
     def create(self, request: Request, *args, **kwargs) -> Response:
         serializer = self.get_serializer(data=request.data)
@@ -1128,7 +1138,12 @@ class SiteReportAttachmentViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=("get",))
     def download(self, request: Request, pk=None):
         attachment = self.get_object()
-        file_handle = default_storage.open(attachment.storage_name, "rb")
+        try:
+            file_handle = default_storage.open(attachment.storage_name, "rb")
+        except FileNotFoundError as error:
+            from rest_framework.exceptions import NotFound
+
+            raise NotFound("Site report attachment is no longer available.") from error
         response = FileResponse(
             file_handle,
             as_attachment=True,

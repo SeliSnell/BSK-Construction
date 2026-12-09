@@ -5,6 +5,7 @@ from zlib import compress, crc32
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
@@ -54,10 +55,12 @@ from apps.site_operations.models import (
     AttendanceRecord,
     MaterialConsumption,
     SiteReport,
+    SiteReportAttachment,
     SiteReportActivity,
     WorkforceDeployment,
 )
 from apps.workforce.models import Worker
+from config.file_storage import store_uploaded_file
 
 
 DEMO_PASSWORD = "Demo-Access-2026"
@@ -74,6 +77,46 @@ def synthetic_demo_png():
         + chunk(b"IDAT", compress(b"\x00\x46\x78\xA0"))
         + chunk(b"IEND", b"")
     )
+
+
+def ensure_demo_site_report_attachment(report, uploader):
+    file_name = "demo-site-evidence.png"
+    attachment = SiteReportAttachment.objects.filter(
+        report=report,
+        file_name=file_name,
+    ).first()
+    if attachment is not None and default_storage.exists(attachment.storage_name):
+        return attachment
+
+    upload = ContentFile(synthetic_demo_png(), name=file_name)
+    storage_name = store_uploaded_file(upload)
+    previous_storage_name = attachment.storage_name if attachment else None
+    values = {
+        "kind": SiteReportAttachment.Kind.PHOTO,
+        "file_name": file_name,
+        "file_extension": ".png",
+        "file_size": upload.size,
+        "storage_name": storage_name,
+        "description": "Synthetic site photo for upload and evidence demonstration.",
+        "uploaded_by": uploader,
+    }
+    try:
+        if attachment is None:
+            attachment = SiteReportAttachment.objects.create(
+                report=report,
+                **values,
+            )
+        else:
+            for field, value in values.items():
+                setattr(attachment, field, value)
+            attachment.save(update_fields=tuple(values))
+    except Exception:
+        default_storage.delete(storage_name)
+        raise
+
+    if previous_storage_name and previous_storage_name != storage_name:
+        transaction.on_commit(lambda: default_storage.delete(previous_storage_name))
+    return attachment
 
 
 class Command(BaseCommand):
@@ -450,6 +493,11 @@ class Command(BaseCommand):
                     "unit": "lot",
                 },
             )
+            if report_status == "draft":
+                ensure_demo_site_report_attachment(
+                    report,
+                    users["site-engineer-supervisor"],
+                )
 
         ApprovalDefinition.objects.filter(
             organization=organization,

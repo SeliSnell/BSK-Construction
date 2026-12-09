@@ -18,7 +18,10 @@ from apps.projects.models import (
 
 TEST_REST_FRAMEWORK = {
     **settings.REST_FRAMEWORK,
-    "DEFAULT_THROTTLE_RATES": {"registration": "100/hour"},
+    "DEFAULT_THROTTLE_RATES": {
+        **settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"],
+        "registration": "100/hour",
+    },
 }
 
 

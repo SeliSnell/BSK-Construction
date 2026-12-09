@@ -6,6 +6,7 @@ from rest_framework import serializers
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.files.storage import default_storage
 from django.utils import timezone
 
 from apps.inventory.models import MaterialAllocation
@@ -767,15 +768,20 @@ class SiteReportAttachmentSerializer(serializers.ModelSerializer):
             original_name = f"upload{extension}"
         stem = PurePosixPath(original_name).stem
         file_name = f"{stem[:255 - len(extension)]}{extension}"
+        storage_name = store_uploaded_file(uploaded_file)
         validated_data.update(
             {
                 "file_name": file_name,
                 "file_extension": extension,
                 "file_size": uploaded_file.size,
-                "storage_name": store_uploaded_file(uploaded_file),
+                "storage_name": storage_name,
             }
         )
-        return super().create(validated_data)
+        try:
+            return super().create(validated_data)
+        except Exception:
+            default_storage.delete(storage_name)
+            raise
 
 
 class SiteObservationSerializer(serializers.ModelSerializer):

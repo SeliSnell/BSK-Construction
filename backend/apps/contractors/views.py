@@ -59,7 +59,7 @@ class ContractPermission(BasePermission):
 
         action = getattr(view, "action", None)
         permission_codes = (
-            ("contracts-view", "contractors-manage", "finance-view", "finance-manage")
+            ("contracts-view", "contractors-view", "contractors-manage", "finance-view", "finance-manage")
             if action in {"list", "retrieve"}
             else ("contractors-manage",)
         )
@@ -124,7 +124,7 @@ class ContractViewSet(viewsets.ModelViewSet):
             user=self.request.user,
             organization__is_active=True,
             role__is_active=True,
-            role__permissions__code__in=("contracts-view", "contractors-manage", "finance-view", "finance-manage"),
+            role__permissions__code__in=("contracts-view", "contractors-view", "contractors-manage", "finance-view", "finance-manage"),
         )
         organization_ids = assignments.filter(
             project_id__isnull=True
@@ -216,6 +216,7 @@ class SubmissionPermission(BasePermission):
                 role__is_active=True,
                 role__permissions__code__in=(
                     "contracts-view",
+                    "contractors-view",
                     "contractors-manage",
                     "contractor-progress-submit",
                 ),
@@ -272,6 +273,7 @@ class SubmissionPermission(BasePermission):
         return project_assignments.filter(
             role__permissions__code__in=(
                 "contracts-view",
+                "contractors-view",
                 "contractors-manage",
                 "contractor-progress-submit",
             ),
@@ -311,6 +313,7 @@ class ContractorProgressSubmissionViewSet(viewsets.ModelViewSet):
             role__is_active=True,
             role__permissions__code__in=(
                 "contracts-view",
+                "contractors-view",
                 "contractors-manage",
                 "contractor-progress-submit",
             ),

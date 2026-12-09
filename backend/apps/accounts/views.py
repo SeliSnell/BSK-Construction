@@ -36,11 +36,14 @@ class ApiTokenResponseMixin:
 
 
 class ApiTokenObtainPairView(ApiTokenResponseMixin, TokenObtainPairView):
-    pass
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "login"
 
 
 class ApiTokenRefreshView(ApiTokenResponseMixin, TokenRefreshView):
     success_message = "Token refreshed."
+    throttle_classes = (ScopedRateThrottle,)
+    throttle_scope = "token_refresh"
 
 
 class ApiTokenBlacklistView(ApiTokenResponseMixin, TokenBlacklistView):

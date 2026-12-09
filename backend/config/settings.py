@@ -2,6 +2,8 @@ from datetime import timedelta
 import os
 from pathlib import Path
 
+from config.security import validate_deployment_security
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -58,7 +60,11 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "config.api.exceptions.api_exception_handler",
     "DEFAULT_PAGINATION_CLASS": "config.api.pagination.StandardResultsSetPagination",
     "PAGE_SIZE": 20,
-    "DEFAULT_THROTTLE_RATES": {"registration": "10/hour"},
+    "DEFAULT_THROTTLE_RATES": {
+        "registration": "10/hour",
+        "login": "10/minute",
+        "token_refresh": "60/minute",
+    },
 }
 
 SIMPLE_JWT = {
@@ -70,6 +76,7 @@ SIMPLE_JWT = {
 }
 
 MIDDLEWARE = [
+    "config.request_context.RequestIdMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -142,6 +149,75 @@ TIME_ZONE = "Africa/Accra"
 USE_I18N = True
 USE_TZ = True
 
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
+    if origin.strip()
+]
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+SECURE_SSL_REDIRECT = not DEBUG
+SESSION_COOKIE_SECURE = not DEBUG
+CSRF_COOKIE_SECURE = not DEBUG
+SECURE_HSTS_SECONDS = int(
+    os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "0" if DEBUG else "31536000")
+)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+SECURE_HSTS_PRELOAD = False
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "strict-origin-when-cross-origin"
+X_FRAME_OPTIONS = "DENY"
+
+DJANGO_LOG_LEVEL = os.environ.get("DJANGO_LOG_LEVEL", "INFO").upper()
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "request_id": {"()": "config.request_context.RequestIdFilter"},
+    },
+    "formatters": {
+        "console": {
+            "format": "%(asctime)s %(levelname)s %(name)s request_id=%(request_id)s %(message)s",
+            "datefmt": "%Y-%m-%dT%H:%M:%S%z",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "formatter": "console",
+            "filters": ["request_id"],
+        },
+    },
+    "root": {"handlers": ["console"], "level": DJANGO_LOG_LEVEL},
+    "loggers": {
+        "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        "django.request": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "django.server": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+        "config.api": {
+            "handlers": ["console"],
+            "level": "ERROR",
+            "propagate": False,
+        },
+        "config.health": {
+            "handlers": ["console"],
+            "level": "WARNING",
+            "propagate": False,
+        },
+        "config.requests": {
+            "handlers": ["console"],
+            "level": "INFO",
+            "propagate": False,
+        },
+    },
+}
+
 CELERY_BROKER_URL = os.environ.get(
     "CELERY_BROKER_URL",
     os.environ.get("REDIS_URL", "redis://localhost:6379/0"),
@@ -155,7 +231,24 @@ CELERY_TASK_SERIALIZER = "json"
 CELERY_RESULT_SERIALIZER = "json"
 CELERY_TIMEZONE = TIME_ZONE
 
+if DEBUG:
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+            "LOCATION": "bsk-city-local-throttles",
+        }
+    }
+else:
+    DJANGO_CACHE_URL = os.environ.get("DJANGO_CACHE_URL", "").strip()
+    CACHES = {
+        "default": {
+            "BACKEND": "django.core.cache.backends.redis.RedisCache",
+            "LOCATION": DJANGO_CACHE_URL,
+        }
+    }
+
 STATIC_URL = "static/"
+STATIC_ROOT = Path(os.environ.get("DJANGO_STATIC_ROOT", str(BASE_DIR / "staticfiles")))
 MEDIA_URL = "/media/"
 MEDIA_ROOT = Path(
     os.environ.get("DJANGO_MEDIA_ROOT", str(BASE_DIR / "media"))
@@ -172,11 +265,23 @@ STORAGES = {
     },
     "staticfiles": {
         "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        "OPTIONS": {
+            "file_permissions_mode": 0o644,
+            "directory_permissions_mode": 0o755,
+        },
     },
 }
 FILE_UPLOAD_PERMISSIONS = 0o640
 FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o750
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
-if not DEBUG and SECRET_KEY == "local-development-only-do-not-use-in-production":
-    raise RuntimeError("Set DJANGO_SECRET_KEY when DJANGO_DEBUG is disabled.")
+validate_deployment_security(
+    debug=DEBUG,
+    secret_key=SECRET_KEY,
+    allow_public_signup=ALLOW_PUBLIC_SIGNUP,
+    database_password=(
+        DATABASES["default"].get("PASSWORD", "") if DB_ENGINE == "postgresql" else ""
+    ),
+    allowed_hosts=ALLOWED_HOSTS,
+    cache_url=os.environ.get("DJANGO_CACHE_URL", "").strip(),
+)

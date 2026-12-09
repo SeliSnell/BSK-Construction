@@ -1019,6 +1019,11 @@ class SiteReportAPITests(TestCase):
         )
         self.assertEqual(download_response["X-Content-Type-Options"], "nosniff")
         self.assertEqual(download_response["Cache-Control"], "private, no-store")
+        default_storage.delete(attachment.storage_name)
+        missing_file_response = self.client.get(
+            f"/api/site/attachments/{attachment.pk}/download/",
+        )
+        self.assertEqual(missing_file_response.status_code, 404)
 
     @override_settings(
         STORAGES={
@@ -1102,6 +1107,113 @@ class SiteReportAPITests(TestCase):
             f"/api/site/attachments/{attachment.pk}/",
         )
         self.assertEqual(delete_response.status_code, 400)
+
+    @override_settings(
+        MAX_UPLOAD_SIZE_BYTES=32,
+        STORAGES={
+            "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+            "staticfiles": {
+                "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+            },
+        },
+    )
+    def test_attachment_upload_enforces_size_and_protects_storage_access(self):
+        report = SiteReport.objects.create(
+            project=self.project,
+            report_type=SiteReport.ReportType.DAILY,
+            report_date="2027-07-04",
+            submitted_by=self.user,
+        )
+        pdf_at_size = lambda size: b"%PDF-1.7\n" + b"x" * (size - 9)
+        rejected = self.client.post(
+            "/api/site/attachments/",
+            {
+                "report": str(report.pk),
+                "kind": SiteReportAttachment.Kind.DOCUMENT,
+                "file": SimpleUploadedFile("oversized.pdf", pdf_at_size(33)),
+            },
+            format="multipart",
+        )
+        self.assertEqual(rejected.status_code, 400)
+        self.assertIn("file", rejected.data["errors"])
+        self.assertFalse(SiteReportAttachment.objects.exists())
+
+        uploaded = self.client.post(
+            "/api/site/attachments/",
+            {
+                "report": str(report.pk),
+                "kind": SiteReportAttachment.Kind.DOCUMENT,
+                "file": SimpleUploadedFile("limit.pdf", pdf_at_size(32)),
+            },
+            format="multipart",
+        )
+        self.assertEqual(uploaded.status_code, 201, uploaded.data)
+        attachment = SiteReportAttachment.objects.get(pk=uploaded.data["data"]["id"])
+        self.assertEqual(attachment.file_size, 32)
+        self.assertTrue(default_storage.exists(attachment.storage_name))
+
+        anonymous_client = APIClient()
+        self.assertEqual(
+            anonymous_client.get(
+                f"/api/site/attachments/{attachment.pk}/download/",
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            anonymous_client.get(f"/media/{attachment.storage_name}").status_code,
+            404,
+        )
+        download = self.client.get(
+            f"/api/site/attachments/{attachment.pk}/download/",
+        )
+        self.assertEqual(download.status_code, 200)
+        self.assertEqual(download["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(download["Cache-Control"], "private, no-store")
+        self.assertEqual(b"".join(download.streaming_content), pdf_at_size(32))
+
+        with self.captureOnCommitCallbacks(execute=True):
+            deleted = self.client.delete(f"/api/site/attachments/{attachment.pk}/")
+        self.assertEqual(deleted.status_code, 204)
+        self.assertFalse(default_storage.exists(attachment.storage_name))
+
+    @override_settings(
+        STORAGES={
+            "default": {"BACKEND": "django.core.files.storage.InMemoryStorage"},
+            "staticfiles": {
+                "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+            },
+        }
+    )
+    def test_site_attachment_upload_rolls_back_storage_when_audit_fails(self):
+        from unittest.mock import patch
+
+        report = SiteReport.objects.create(
+            project=self.project,
+            report_type=SiteReport.ReportType.DAILY,
+            report_date="2027-07-05",
+            submitted_by=self.user,
+        )
+        self.client.raise_request_exception = False
+        with patch(
+            "apps.site_operations.views.record_model_change",
+            side_effect=RuntimeError("synthetic audit failure"),
+        ):
+            response = self.client.post(
+                "/api/site/attachments/",
+                {
+                    "report": str(report.pk),
+                    "kind": SiteReportAttachment.Kind.DOCUMENT,
+                    "file": SimpleUploadedFile(
+                        "rollback.pdf",
+                        b"%PDF-1.7\nrollback test",
+                    ),
+                },
+                format="multipart",
+            )
+
+        self.assertEqual(response.status_code, 500)
+        self.assertFalse(SiteReportAttachment.objects.exists())
+        self.assertEqual(default_storage.listdir("uploads")[1], [])
 
     @override_settings(
         STORAGES={

@@ -45,9 +45,15 @@ def _parse_filters(request):
     }
     for name in ("date_from", "date_to"):
         value = filters[name]
-        if value and parse_date(value) is None:
-            raise ValidationError({name: "Enter a valid date in YYYY-MM-DD format."})
-        filters[name] = parse_date(value) if value else None
+        parsed = None
+        if value:
+            try:
+                parsed = parse_date(value)
+            except (TypeError, ValueError):
+                parsed = None
+            if parsed is None:
+                raise ValidationError({name: "Enter a valid date in YYYY-MM-DD format."})
+        filters[name] = parsed
     for name in ("project", "phase", "department", "contractor"):
         value = filters[name]
         if value:

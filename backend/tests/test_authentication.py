@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
+from django.core.cache import cache
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.urls import reverse
 from rest_framework import status
@@ -9,6 +10,9 @@ from rest_framework.test import APITestCase
 class AuthenticationApiTests(APITestCase):
     username = "site-engineer"
     password = "Strong-Password-2026!"
+
+    def setUp(self):
+        cache.clear()
 
     @classmethod
     def setUpTestData(cls):
@@ -53,6 +57,20 @@ class AuthenticationApiTests(APITestCase):
         self.assertIsNone(response.data["data"])
         self.assertIsNone(response.data["errors"])
         self.assertTrue(response.data["message"])
+
+    def test_login_endpoint_throttles_repeated_attempts(self):
+        url = reverse("accounts:token_obtain_pair")
+        payload = {"username": self.username, "password": "incorrect"}
+
+        responses = [self.client.post(url, payload, format="json") for _ in range(11)]
+
+        self.assertTrue(
+            all(
+                response.status_code == status.HTTP_401_UNAUTHORIZED
+                for response in responses[:10]
+            )
+        )
+        self.assertEqual(responses[10].status_code, status.HTTP_429_TOO_MANY_REQUESTS)
 
     def test_current_user_requires_token_and_returns_safe_identity_fields(self):
         anonymous_response = self.client.get(reverse("accounts:current_user"))

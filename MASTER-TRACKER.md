@@ -6,9 +6,9 @@
 - **Architecture source of truth:** `architecture.md`
 - **Delivery source of truth:** `implementation-plan.md`
 - **Tracker purpose:** Record phase status, decisions, blockers, and implementation evidence
-- **Overall status:** Frontend-First Integration Complete; Stabilization and Deployment Not Started
+- **Overall status:** Frontend-First Integration Complete; Stabilization and Deployment In Progress
 - **Current phase:** P7 - Stabilization and Deployment
-- **Current task:** P7-01 Complete backend and API tests
+- **Current task:** P7-11 Complete deployment documentation
 - **Implementation started:** Yes
 
 ## 2. How to Use This Tracker
@@ -62,7 +62,7 @@ Update the checkbox marker and the phase status together. Add a completed date o
 | P4 | Workforce and procurement | Complete | P2/P3 | Contractors, materials, purchasing, delivery, and inventory traceability |
 | P5 | Finance and approvals | Complete | P2/P4 | Budgets, expenses, payments, approvals, and audit trails |
 | P6 | Governance and reporting | In Progress | P2/P3/P4/P5 | Issues, quality, documents, dashboards, and exports |
-| P7 | Stabilization and deployment | Not Started | P6 | Tested and deployed MVP |
+| P7 | Stabilization and deployment | In Progress | P6 | Tested and deployed MVP |
 | FI | Frontend-first backend/API wiring | Complete | Domain APIs as delivered | Permission-aware React workflows run end to end against live Django APIs |
 
 ### Frontend-First Integration Tasklist
@@ -389,21 +389,41 @@ Implement one complete phase at a time, following the live API contract, role pe
 
 ### P7 - Stabilization and Deployment
 
-- [ ] P7-01 Complete backend and API tests
-- [ ] P7-02 Complete permission tests
-- [ ] P7-03 Complete frontend workflow tests
-- [ ] P7-04 Complete file upload tests
-- [ ] P7-05 Complete migration and rollback checks
-- [ ] P7-06 Complete security review
-- [ ] P7-07 Complete backup and restore test
-- [ ] P7-08 Complete production Docker configuration
-- [ ] P7-09 Complete monitoring and error handling
-- [ ] P7-10 Complete user acceptance testing
+- [x] P7-01 Complete backend and API tests
+- [x] P7-02 Complete permission tests
+- [x] P7-03 Complete frontend workflow tests
+- [x] P7-04 Complete file upload tests
+- [x] P7-05 Complete migration and rollback checks
+- [x] P7-06 Complete security review
+- [x] P7-07 Complete backup and restore test
+- [x] P7-08 Complete production Docker configuration
+- [x] P7-09 Complete monitoring and error handling
+- [x] P7-10 Complete user acceptance testing
 - [ ] P7-11 Complete deployment documentation
 - [ ] P7-12 Deploy MVP
 - [ ] P7-13 Complete responsive cross-role frontend regression and release sign-off
 
-**Status:** Not Started
+**P7-01 evidence (2026-12-08):** Ran the complete Django backend/API suite in Docker: 268 tests pass in 371.83 seconds. Added nine reporting API tests covering executive summary, all five management report types, role/domain permission boundaries, filtering and filter-option validation, malformed dates, synthetic demo labels, and PDF/XLSX headers and content. The malformed date case exposed an uncaught `ValueError` from Django's `parse_date`; report filter parsing now returns the intended validation error. Django system check passes, `makemigrations --check --dry-run` reports no changes, and `git diff --check` passes. Seed data created during report tests is isolated in Django's temporary test database.
+
+**P7-02 evidence (2026-12-08):** Added a seeded permission matrix for all six initial roles, verifying each role's exact grants, read access across project, planning, workforce, contractor, procurement, inventory, finance, approvals, issues, documents, and reports APIs, project-scoped contractor visibility, and denied cross-domain writes. The matrix exposed that `contractors-view` users could see the Contractors navigation but were denied contract and progress-claim reads; added that grant to list/detail read checks while retaining all manage/review restrictions. The 55 focused role/contractor/procurement tests pass, and the complete suite passes with 271 tests. Django system check, migration drift check, and `git diff --check` pass.
+
+**P7-03 evidence (2026-12-08):** Added Playwright tests for the seeded executive portfolio/project register, manager site report filtering, procurement material review queue, and finance approval queue. The approval checks open review controls but never submit decisions; all four tests pass against the running Docker app and existing synthetic seed records. No demo seed changes were needed. `npm run lint` passes with nine existing set-state-in-effect warnings, `npm run build` passes, and generated Playwright reports are ignored. P7-03 signed off and complete.
+
+**P7-04 evidence (2026-12-08):** Expanded upload tests across the shared storage helper and the document, document-version, and site-attachment APIs. The focused Docker suite passes all 38 tests. Coverage verifies allowed extension/signature pairs, empty and mismatched files, the exact configured-size boundary and rejection above it, filesystem persistence and deletion, authenticated downloads with `nosniff` and `private, no-store`, absence of a public `/media/` route, project/role access, missing-file 404 handling, and cleanup when site-attachment audit recording fails. The test exposed and fixed an anonymous site-attachment request causing a server error; unauthenticated access now returns 401. Updated `seed_demo` to add one valid synthetic PNG to a draft demo site report idempotently; its repeatability test confirms one attachment, and the live Docker UI shows the evidence. Django system check and migration drift check pass; frontend build passes; lint passes with nine existing warnings; `git diff --check` passes.
+
+**P7-05 evidence (2026-12-08):** Added `tests.test_migration_rollback.MigrationRollbackTests`, which runs a full migration graph rollback to every app's zero state and reapplies all graph leaves using `MigrationExecutor` inside Django's disposable test database. The round-trip passes and the recorded applied-migration set matches before and after (1 test, 34.44 seconds). Audited custom `RunPython` migrations; each supplies an explicit reverse or an intentional no-op reverse. Django system check and `makemigrations --check --dry-run` pass, and the live development database still reports no pending migrations. Documented the safe isolated command in `backend/README.md`; no demo seed data was needed for this schema-only task.
+
+**P7-06 evidence (2026-12-09):** Reviewed authentication, authorization, uploads, storage, dependencies, and deployment settings. Added scoped login and refresh throttles backed by LocMem in development and shared Redis in deployment; production startup now rejects weak/default secrets, public self-registration, the development database password, wildcard/missing hosts, and missing shared cache. Added regression coverage for these guards and login throttling; all 22 focused authentication, registration, and security-configuration tests pass. `npm audit` reports zero vulnerabilities and `pip-audit` reports no known backend dependency vulnerabilities. `git diff --check` and Django system check pass. `check --deploy` still reports TLS/proxy-dependent HSTS, HTTPS redirect, secure cookie, and DEBUG settings for the production-container work in P7-08. Token storage in frontend `sessionStorage` remains an XSS-sensitive design constraint. This configuration-only task required no demo seed changes.
+
+**P7-07 evidence (2026-12-09):** Added a local backup and restore procedure for the PostgreSQL and media volumes to the root README, and ignored local backup archives. Created a custom-format PostgreSQL dump, restored it to an isolated scratch database, and verified matching row counts across all 73 public tables. Archived and restored the media volume to a temporary directory; all 11 files matched by path and SHA-256. Removed the scratch database and temporary artifacts without modifying the live data. Production off-host retention, encryption, scheduling, and recovery objectives remain deployment decisions. No demo seed changes were needed for this infrastructure task.
+
+**P7-08 evidence (2026-12-09):** Added a standalone production Compose profile with Gunicorn and an unprivileged, static Nginx frontend; debug/signup disabled; required production secrets and explicit hosts; HTTPS redirects, secure cookies, HSTS, and proxy support; authenticated Redis; private Postgres/Redis ports; persistent media/static/database/cache volumes; read-only application containers; health checks; and a private bridge network. Added `.env.production.example` and documented build, deploy-check, migration, static collection, and launch steps. Both production images build. A temporary stack passed migrations, static collection, Django system check, frontend health/root/static routes (200), and API proxy reachability (expected 404 for a nonexistent route). The proxy check found and fixed static file permissions for unprivileged Nginx. `check --deploy` retains only conditional HSTS include-subdomains/preload recommendations; they require confirmed domain-wide HTTPS coverage. Removed all temporary test services and volumes. No demo seed changes apply to this infrastructure task.
+
+**P7-09 evidence (2026-12-09):** Added request IDs and per-request method/path/status/duration logs, generic API 500 envelopes with server-side tracebacks, and a readiness endpoint that checks PostgreSQL and Redis. Production Compose health checks now gate the frontend on backend readiness and ping the Celery worker. Verified request-ID response headers and logs, readiness 200 when dependencies were available, readiness 503 while the isolated database was stopped, and recovery to 200 after it restarted. Exercised the generic 500 response and confirmed it contains no exception detail. Production images rebuild, Compose config and Nginx syntax pass, and `git diff --check` passes. Added operational log and health instructions; removed the temporary stack and volumes. No demo seed changes apply to this monitoring task.
+
+**P7-10 evidence (2026-12-09):** Refreshed the synthetic demo workspace and added a read-only acceptance walkthrough for all six seeded roles: executive, project manager, site engineer, procurement reviewer, finance reviewer, and contractor. All six new role scenarios and the four existing seeded workflow scenarios pass in Playwright (10 total). The walkthrough confirms role-specific navigation, scoped records, and available workflow actions without creating or deciding records. Added the repeatable runbook at `docs/P7-10-user-acceptance.md`. This is a synthetic technical acceptance pass; business-owner approval remains part of final release sign-off under P7-13. No seed implementation changes were needed.
+
+**Status:** In Progress
 
 **Exit evidence:** Test reports, permission matrix results, restore record, deployment log, and acceptance sign-off.
 
@@ -551,6 +571,16 @@ Record architectural decisions only after review.
 | 2026-12-08 | Integration | Completed FI-07 governance and reporting UI wiring | Connected issue/risk/quality/action registers, document version workflows, and permission-aware management reports; live filter/export and role display verification recorded under P6-11 | FI-07 complete; FI-08 next |
 | 2026-12-08 | Integration | Connected the Approvals page before FI-08 | Replaced the placeholder with permission-aware finance, material, and purchase review queues; verified seeded finance and purchase records live in Docker without changing their decisions | FI-08 remains next |
 | 2026-12-08 | Verification | Completed FI-08 role and responsive regression | Verified permission-filtered navigation across all five seeded roles and live finance, material, and purchase approval queues; stacked the finance approval queue into mobile cards; lint, build, and diff checks pass, with nine existing lint warnings noted | FI complete; P7-01 next |
+| 2026-12-08 | Testing | Completed P7-01 backend and API tests | All 268 Django tests pass; added reporting API/export/filter/permission coverage and fixed malformed date validation; Django checks and migration drift pass | P7-01 complete; P7-02 next |
+| 2026-12-08 | Testing | Completed P7-02 permission tests | Verified exact grants and scoped API access for all six seeded roles; fixed contractor read access to match contractors-view without broadening writes; all 271 backend/API tests pass | P7-02 complete; P7-03 next |
+| 2026-12-08 | Testing | Completed P7-03 frontend workflow tests | Four Playwright tests pass against the live Docker app across executive, manager, procurement, and finance workflows; approval controls are inspected without changing decisions; build passes and lint has nine pre-existing warnings | P7-03 complete; P7-04 next |
+| 2026-12-08 | Testing | Completed P7-04 file upload tests | 38 upload, document, and site report tests pass; validated type/signature, size boundary, persistent storage, download security, project access, rollback cleanup, and an idempotently seeded synthetic report photo; fixed anonymous site attachment authorization error | P7-04 complete; P7-05 next |
+| 2026-12-08 | Testing | Completed P7-05 migration and rollback checks | The isolated Django rollback round-trip unapplied the full migration graph and reapplied all leaf nodes; migration recorder returned to its starting set; live DB has no pending migrations; system and drift checks pass | P7-05 complete; P7-06 next |
+| 2026-12-09 | Security | Completed P7-06 security review | Added login/refresh throttling, production fail-closed environment guards, and security regression tests; npm and Python dependency audits found no known vulnerabilities; transport hardening is tracked in P7-08 | P7-06 complete; P7-07 next |
+| 2026-12-09 | Operations | Completed P7-07 backup and restore test | Restored custom PostgreSQL archive to a scratch DB and matched all 73 public table counts; media restore matched paths and SHA-256 for all 11 files; documented local backup/restore instructions | P7-07 complete; P7-08 next |
+| 2026-12-09 | Deployment | Completed P7-08 production Docker configuration | Built backend/worker/frontend production images; verified standalone Compose config and full temporary stack with migrations, static collection, health, SPA, static, and API proxy; documented remaining conditional HSTS choices | P7-08 complete; P7-09 next |
+| 2026-12-09 | Operations | Completed P7-09 monitoring and error handling | Added readiness checks, request-ID logging, generic safe API 500 responses, and Compose health checks; confirmed healthy/degraded/recovery states and worker ping in a temporary stack | P7-09 complete; P7-10 next |
+| 2026-12-09 | Acceptance | Completed P7-10 seeded-role user acceptance walkthrough | Six new representative-role UAT scenarios and four existing seeded workflow scenarios pass (10 total); all interactions were read-only; business-owner release approval remains in P7-13 | P7-10 complete; P7-11 next |
 
 ## 10. Completion Record
 
@@ -565,5 +595,5 @@ Complete this section for each released milestone.
 | P4 - Workforce and Procurement | 2026-12-05 | P4-01 through P4-10 workforce, contractor, procurement, receipt, stock, allocation, consumption, end-to-end traceability, and contractor restrictions validated | — | Complete |
 | P5 - Finance and Approvals | — | — | — | Not Started |
 | P6 - Governance and Reporting | 2026-12-08 | P6-01 through P6-11 completed; live dashboard, governance UI, permission-scoped reports, filters, and PDF/XLSX exports verified in Docker | — | Complete |
-| P7 - Stabilization and Deployment | — | — | — | Not Started |
+| P7 - Stabilization and Deployment | 2026-12-09 | P7-01 backend/API, P7-02 permission matrix, P7-03 frontend workflow suite, P7-04 upload/storage checks, P7-05 migration rollback round-trip, P7-06 security review, P7-07 backup/restore verification, P7-08 production Docker configuration, P7-09 monitoring/error handling, and P7-10 seeded-role UAT complete; 10 Playwright scenarios pass; P7-11 through P7-13 remain, including business-owner sign-off | — | In Progress |
 | FI - Frontend-First API Wiring | 2026-12-08 | FI-01 through FI-08 complete; role-scoped UI and responsive regression recorded; remaining stabilization and acceptance work moves to P7 | — | Complete |

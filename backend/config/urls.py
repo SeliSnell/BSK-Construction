@@ -1,8 +1,11 @@
 from django.contrib import admin
 from django.urls import include, path
 
+from config.health import readiness
+
 
 urlpatterns = [
+    path("health/", readiness, name="readiness"),
     path("admin/", admin.site.urls),
     path("api/auth/", include("apps.accounts.urls")),
     path("api/projects/", include("apps.projects.urls")),

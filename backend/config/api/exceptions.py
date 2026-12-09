@@ -1,8 +1,13 @@
+import logging
 from typing import Any
 
 from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
+from rest_framework import status
 from rest_framework.views import exception_handler
+
+
+logger = logging.getLogger("config.api")
 
 
 def api_exception_handler(
@@ -11,7 +16,19 @@ def api_exception_handler(
 ) -> Response | None:
     response = exception_handler(exc, context)
     if response is None:
-        return None
+        request = context.get("request")
+        logger.exception(
+            "Unhandled API exception request_id=%s",
+            getattr(request, "request_id", "-"),
+        )
+        return Response(
+            {
+                "message": "An unexpected server error occurred.",
+                "data": None,
+                "errors": None,
+            },
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        )
 
     if isinstance(exc, ValidationError):
         message = "Validation failed."

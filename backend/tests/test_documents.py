@@ -19,6 +19,7 @@ from apps.projects.models import (
     Task,
     WorkPackage,
 )
+from apps.site_operations.models import SiteReportAttachment
 
 
 @override_settings(
@@ -332,6 +333,44 @@ class DocumentAPITests(TestCase):
         )
         self.assertEqual(valid.status_code, status.HTTP_201_CREATED, valid.data)
 
+    @override_settings(MAX_UPLOAD_SIZE_BYTES=32)
+    def test_document_and_version_uploads_enforce_size_limit_at_api_boundary(self):
+        self.authenticate(self.manager)
+        pdf_at_size = lambda size: b"%PDF-1.7\n" + b"x" * (size - 9)
+
+        too_large = self.client.post(
+            "/api/documents/",
+            self.upload_payload(file_content=pdf_at_size(33)),
+            format="multipart",
+        )
+        self.assertEqual(too_large.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("file", too_large.data["errors"])
+        self.assertFalse(Document.objects.exists())
+
+        exact_limit = self.client.post(
+            "/api/documents/",
+            self.upload_payload(file_content=pdf_at_size(32)),
+            format="multipart",
+        )
+        self.assertEqual(exact_limit.status_code, status.HTTP_201_CREATED)
+        document = Document.objects.get(pk=exact_limit.data["data"]["id"])
+        version = document.versions.get(version_number=1)
+        self.assertEqual(version.file_size, 32)
+        self.assertTrue(default_storage.exists(version.storage_name))
+        stored_names_before_rejected_version = {version.storage_name}
+
+        rejected_version = self.client.post(
+            f"/api/documents/{document.pk}/versions/",
+            {"file": SimpleUploadedFile("oversized.pdf", pdf_at_size(33))},
+            format="multipart",
+        )
+        self.assertEqual(rejected_version.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(document.versions.count(), 1)
+        self.assertEqual(
+            {item.storage_name for item in document.versions.all()},
+            stored_names_before_rejected_version,
+        )
+
     def test_document_categories_are_organization_scoped_and_manage_restricted(self):
         self.authenticate(self.manager)
         create_response = self.client.post(
@@ -405,4 +444,19 @@ class DocumentAPITests(TestCase):
         version = demo_document.versions.get()
         self.assertEqual(version.file_name, "demo-site-progress.png")
         self.assertTrue(default_storage.exists(version.storage_name))
+        attachment = SiteReportAttachment.objects.get(
+            report__project__code="DEMO-UTL-001",
+            file_name="demo-site-evidence.png",
+        )
+        self.assertEqual(
+            SiteReportAttachment.objects.filter(
+                report__project__code="DEMO-UTL-001",
+                file_name="demo-site-evidence.png",
+            ).count(),
+            1,
+        )
+        self.assertTrue(default_storage.exists(attachment.storage_name))
+        self.assertEqual(attachment.file_extension, ".png")
+        self.assertGreater(attachment.file_size, 0)
+        default_storage.delete(attachment.storage_name)
         default_storage.delete(version.storage_name)

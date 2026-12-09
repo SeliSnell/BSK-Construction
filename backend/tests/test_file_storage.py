@@ -1,5 +1,8 @@
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
 from django.core.exceptions import ValidationError
-from django.core.files.storage import InMemoryStorage
+from django.core.files.storage import FileSystemStorage, InMemoryStorage
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import SimpleTestCase, override_settings
 
@@ -60,3 +63,19 @@ class UploadedFileValidationTests(SimpleTestCase):
         self.assertEqual(uploaded_file.tell(), 5)
         with storage.open(stored_name) as stored_file:
             self.assertEqual(stored_file.read(), b"%PDF-1.7\nsample")
+
+    def test_filesystem_storage_persists_and_deletes_upload_bytes(self):
+        with TemporaryDirectory() as directory:
+            storage = FileSystemStorage(location=directory)
+            uploaded_file = SimpleUploadedFile(
+                "site-plan.pdf",
+                b"%PDF-1.7\nfilesystem sample",
+            )
+
+            stored_name = store_uploaded_file(uploaded_file, storage=storage)
+            stored_path = Path(directory, stored_name)
+
+            self.assertTrue(stored_path.is_file())
+            self.assertEqual(stored_path.read_bytes(), b"%PDF-1.7\nfilesystem sample")
+            storage.delete(stored_name)
+            self.assertFalse(stored_path.exists())
