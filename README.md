@@ -59,7 +59,7 @@ These settings are not a production configuration. Do not use the example creden
 
 ## Production Docker deployment
 
-The separate `docker-compose.production.yml` is the production-oriented stack; use it by itself, without `docker-compose.yml`. It builds Gunicorn backend and static frontend images, keeps PostgreSQL and Redis off published host ports, requires explicit Django/database/Redis secrets, disables public registration and debug mode, persists uploads/static assets, and binds the HTTP entrypoint to loopback by default. The frontend container is intended to sit behind a TLS-terminating reverse proxy. The proxy must validate the host and overwrite `X-Forwarded-Proto` with `https` for TLS requests; Django redirects HTTP to HTTPS and trusts that header. Do not expose the app port publicly without that HTTPS proxy.
+The separate `docker-compose.production.yml` is the production-oriented stack; use it by itself, without `docker-compose.yml`. It builds Gunicorn backend and static frontend images, keeps PostgreSQL and Redis off published host ports, requires explicit Django/database/Redis secrets, disables public registration and debug mode, and persists uploads/static assets. The frontend listens on internal port 8080 for Coolify or another TLS-terminating reverse proxy; the port is not published directly on the host. The proxy must validate the host and overwrite `X-Forwarded-Proto` with `https` for TLS requests; Django redirects HTTP to HTTPS and trusts that header.
 
 Prepare a production environment file and replace every placeholder with unique secrets. Use a URL-safe Redis password (letters, digits, `_`, `-`) because Redis also appears in Django/Celery connection URLs:
 
@@ -80,6 +80,12 @@ Set `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` to the real applica
 `check --deploy` can report the remaining HSTS recommendations to enable `includeSubDomains` and preload. They are intentionally not enabled by default because they affect every subdomain and require confirmed HTTPS coverage and domain-owner approval.
 
 This Compose profile is a production-ready container baseline, not a deployment to a specific host: image registry, TLS provider, external monitoring, off-host backup policy, and production storage provider still need environment-specific setup. Pin built images to immutable tags or digests in the release pipeline.
+
+### Temporary HTTP testing with Coolify's generated URL
+
+Coolify's generated `sslip.io` test URL is HTTP-only. Do not change it to HTTPS; Coolify notes that Let's Encrypt rate-limits the shared `sslip.io` zone. For a temporary demo only, set `DJANGO_ALLOW_INSECURE_HTTP_TESTING=true`, `DJANGO_SECURE_HSTS_SECONDS=0`, and `DJANGO_CSRF_TRUSTED_ORIGINS=http://<generated-hostname>`. Keep `DJANGO_ALLOWED_HOSTS` as the bare hostname. This disables HTTPS redirects and secure session/CSRF cookies; the app emits a startup warning. Do not use real accounts, passwords, confidential uploads, or operational data in this mode. Set the flag back to `false` and use HTTPS before any real use.
+
+For the Coolify domain, select service `frontend`, use internal port `8080`, and keep the generated `http://` scheme. An `sslip.io` hostname resolves to the IP embedded in it; that address must be reachable from outside your network, and the Coolify proxy must receive inbound traffic on ports 80 and 443. If Coolify detected a private or carrier-NAT address, configure the actual public IP or use a tunnel/VPS.
 
 ### Runtime health, logs, and errors
 

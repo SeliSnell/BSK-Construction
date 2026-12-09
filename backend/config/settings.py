@@ -1,6 +1,7 @@
 from datetime import timedelta
 import os
 from pathlib import Path
+import warnings
 
 from config.security import validate_deployment_security
 
@@ -154,12 +155,23 @@ CSRF_TRUSTED_ORIGINS = [
     for origin in os.environ.get("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",")
     if origin.strip()
 ]
+ALLOW_INSECURE_HTTP_TESTING = os.environ.get(
+    "DJANGO_ALLOW_INSECURE_HTTP_TESTING", "false"
+).lower() in {"1", "true", "yes"}
+if ALLOW_INSECURE_HTTP_TESTING:
+    warnings.warn(
+        "HTTP testing mode is enabled; do not use real credentials or operational data.",
+        RuntimeWarning,
+        stacklevel=1,
+    )
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
-SECURE_SSL_REDIRECT = not DEBUG
-SESSION_COOKIE_SECURE = not DEBUG
-CSRF_COOKIE_SECURE = not DEBUG
-SECURE_HSTS_SECONDS = int(
-    os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "0" if DEBUG else "31536000")
+SECURE_SSL_REDIRECT = not DEBUG and not ALLOW_INSECURE_HTTP_TESTING
+SESSION_COOKIE_SECURE = not DEBUG and not ALLOW_INSECURE_HTTP_TESTING
+CSRF_COOKIE_SECURE = not DEBUG and not ALLOW_INSECURE_HTTP_TESTING
+SECURE_HSTS_SECONDS = (
+    0
+    if DEBUG or ALLOW_INSECURE_HTTP_TESTING
+    else int(os.environ.get("DJANGO_SECURE_HSTS_SECONDS", "31536000"))
 )
 SECURE_HSTS_INCLUDE_SUBDOMAINS = False
 SECURE_HSTS_PRELOAD = False
