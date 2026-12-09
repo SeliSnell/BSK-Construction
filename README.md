@@ -59,7 +59,7 @@ These settings are not a production configuration. Do not use the example creden
 
 ## Production Docker deployment
 
-The separate `docker-compose.production.yml` is the production-oriented stack; use it by itself, without `docker-compose.yml`. It builds Gunicorn backend and static frontend images, keeps PostgreSQL and Redis off published host ports, requires explicit Django/database/Redis secrets, disables public registration and debug mode, and persists uploads/static assets. The frontend listens on internal port 8080 for Coolify or another TLS-terminating reverse proxy; the port is not published directly on the host. The proxy must validate the host and overwrite `X-Forwarded-Proto` with `https` for TLS requests; Django redirects HTTP to HTTPS and trusts that header.
+The separate `docker-compose.production.yml` is the production-oriented stack; use it by itself, without `docker-compose.yml`. It builds Gunicorn backend and static frontend images, keeps PostgreSQL and Redis off published host ports, requires explicit Django/database/Redis secrets, disables public registration and debug mode, and persists uploads/static assets. On each deployment, a one-shot `setup` service waits for PostgreSQL and Redis, applies database migrations, collects static files, and optionally creates the initial Django superuser. The backend and worker wait for setup to complete successfully. The frontend listens on internal port 8080 for Coolify or another TLS-terminating reverse proxy; the port is not published directly on the host. The proxy must validate the host and overwrite `X-Forwarded-Proto` with `https` for TLS requests; Django redirects HTTP to HTTPS and trusts that header.
 
 Prepare a production environment file and replace every placeholder with unique secrets. Use a URL-safe Redis password (letters, digits, `_`, `-`) because Redis also appears in Django/Celery connection URLs:
 
@@ -69,11 +69,11 @@ Copy-Item .env.production.example .env.production
 docker compose -f docker-compose.production.yml --env-file .env.production config --quiet
 docker compose -f docker-compose.production.yml --env-file .env.production build
 docker compose -f docker-compose.production.yml --env-file .env.production run --rm backend python manage.py check --deploy
-docker compose -f docker-compose.production.yml --env-file .env.production run --rm backend python manage.py migrate
-docker compose -f docker-compose.production.yml --env-file .env.production run --rm backend python manage.py collectstatic --noinput
 docker compose -f docker-compose.production.yml --env-file .env.production up -d
 docker compose -f docker-compose.production.yml --env-file .env.production ps
 ```
+
+For Coolify deployments where the terminal is unavailable, set `DJANGO_SUPERUSER_USERNAME`, `DJANGO_SUPERUSER_EMAIL`, and `DJANGO_SUPERUSER_PASSWORD` in the Coolify environment. The `setup` service automatically creates that account on first deployment. Leave all three blank to skip account creation. On later deployments an existing superuser is left untouched, including its password; rotate that password through Django admin or a secure management session. To run a one-off Django management command outside Coolify's terminal, run it in the backend container with `docker compose ... exec backend python manage.py <command>` from a host with Docker access.
 
 Set `DJANGO_ALLOWED_HOSTS` and `DJANGO_CSRF_TRUSTED_ORIGINS` to the real application hostname and HTTPS origin. HSTS defaults to one year; lower or disable it only when required for a controlled pre-production check. Terminate TLS at a managed load balancer or reverse proxy and keep its trust boundary restricted to this deployment. The checked-in example contains placeholders and must not be used to launch the stack.
 
