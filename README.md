@@ -195,3 +195,15 @@ Password for all demo accounts: Demo-Access-2026
 - demo.engineer
 - demo.procurement
 - demo.finance
+
+
+
+
+sudo docker exec backend-ydxrlf11fextpkwvjepzgxfn-20261210T024700 python manage.py migrate --noinput
+sudo docker exec backend-ydxrlf11fextpkwvjepzgxfn-20261210T024700 python manage.py collectstatic --noinput
+sudo docker exec -it backend-ydxrlf11fextpkwvjepzgxfn-20261210T024700 python manage.py createsuperuser
+
+
+DJANGO_SUPERUSER_USERNAME, 
+DJANGO_SUPERUSER_EMAIL,
+DJANGO_SUPERUSER_PASSWORD
