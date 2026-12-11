@@ -1,7 +1,7 @@
 from rest_framework import serializers
 
 from apps.organizations.models import Organization
-from apps.projects.models import Project
+from apps.projects.models import Project, Site
 from apps.procurement.models import PurchaseRequest, PurchaseRequestLine
 from apps.procurement.models import Supplier
 
@@ -51,11 +51,14 @@ class StockLocationSerializer(serializers.ModelSerializer):
         queryset=Project.objects.all(),
         allow_null=True, required=False,
     )
+    site = serializers.PrimaryKeyRelatedField(
+        queryset=Site.objects.all(), allow_null=True, required=False
+    )
 
     class Meta:
         model = StockLocation
         fields = (
-            "id", "organization", "project", "code", "name", "location_type",
+            "id", "organization", "project", "site", "code", "name", "location_type",
             "address", "is_active", "created_at", "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
@@ -63,11 +66,29 @@ class StockLocationSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         organization = attrs.get("organization", getattr(self.instance, "organization", None))
         project = attrs.get("project", getattr(self.instance, "project", None))
+        site = attrs.get("site", getattr(self.instance, "site", None))
         if project is not None and project.organization_id != getattr(organization, "pk", None):
             raise serializers.ValidationError({"project": "Project must belong to the stock location organization."})
+        if site is not None:
+            if project is None or site.project_id != project.pk:
+                raise serializers.ValidationError(
+                    {"site": "Site must belong to the stock location project."}
+                )
+            if (self.instance is None or self.instance.site_id != site.pk) and (
+                site.status != Site.Status.ACTIVE
+            ):
+                raise serializers.ValidationError(
+                    {"site": "Only active Sites can be assigned to new stock locations."}
+                )
         if self.instance is not None:
-            if organization != self.instance.organization or project != self.instance.project:
-                raise serializers.ValidationError("Stock location organization and project scope cannot be changed.")
+            if (
+                organization != self.instance.organization
+                or project != self.instance.project
+                or site != self.instance.site
+            ):
+                raise serializers.ValidationError(
+                    "Stock location organization, project, and Site scope cannot be changed."
+                )
         code = attrs.get("code", getattr(self.instance, "code", ""))
         if organization is not None and code:
             duplicates = StockLocation.objects.filter(organization=organization, code=code)
@@ -102,6 +123,9 @@ class MaterialAllocationSerializer(serializers.ModelSerializer):
     unit_of_measure = serializers.CharField(source="material.unit_of_measure", read_only=True)
     source_location_name = serializers.CharField(source="source_location.name", read_only=True)
     destination_location_name = serializers.CharField(source="destination_location.name", read_only=True)
+    site = serializers.PrimaryKeyRelatedField(
+        queryset=Site.objects.all(), allow_null=True, required=False
+    )
     created_by = serializers.PrimaryKeyRelatedField(read_only=True)
     purchase_request_line = serializers.PrimaryKeyRelatedField(
         queryset=PurchaseRequestLine.objects.select_related(
@@ -114,7 +138,7 @@ class MaterialAllocationSerializer(serializers.ModelSerializer):
     class Meta:
         model = MaterialAllocation
         fields = (
-            "id", "project", "material", "source_location", "destination_location",
+            "id", "project", "site", "material", "source_location", "destination_location",
             "purchase_request_line", "allocated_quantity", "remaining_quantity", "notes", "created_by",
             "created_at", "transfer_movement", "material_name", "material_code", "unit_of_measure",
             "source_location_name", "destination_location_name",
@@ -134,6 +158,7 @@ class MaterialAllocationSerializer(serializers.ModelSerializer):
         destination = attrs.get("destination_location")
         quantity = attrs.get("allocated_quantity")
         request_line = attrs.get("purchase_request_line")
+        site = attrs.get("site")
         if project is not None and material is not None and material.organization_id != project.organization_id:
             raise serializers.ValidationError({"material": "Material must belong to the project organization."})
         if request_line is not None:
@@ -143,6 +168,27 @@ class MaterialAllocationSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({"purchase_request_line": "Request line material must match the allocated material."})
             if request_line.purchase_request.status != PurchaseRequest.Status.APPROVED:
                 raise serializers.ValidationError({"purchase_request_line": "Allocation can only reference an approved purchase request line."})
+            requested_site = request_line.purchase_request.material_request.site
+            if site is None and requested_site is not None:
+                site = requested_site
+                attrs["site"] = site
+            elif requested_site is not None and site != requested_site:
+                raise serializers.ValidationError(
+                    {"site": "Allocation Site must match the source material request Site."}
+                )
+        if site is None and destination is not None:
+            site = destination.site
+            if site is not None:
+                attrs["site"] = site
+        if site is not None:
+            if site.project_id != getattr(project, "pk", None):
+                raise serializers.ValidationError(
+                    {"site": "Site must belong to the allocation project."}
+                )
+            if site.status != Site.Status.ACTIVE:
+                raise serializers.ValidationError(
+                    {"site": "Only active Sites can receive new allocations."}
+                )
         for location in (source, destination):
             if location is not None:
                 if location.organization_id != getattr(project, "organization_id", None):
@@ -153,6 +199,10 @@ class MaterialAllocationSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"source_location": "Source stock cannot be taken from another project's location."})
         if destination is not None and destination.project_id != getattr(project, "pk", None):
             raise serializers.ValidationError({"destination_location": "Destination must be a stock location assigned to this project."})
+        if destination is not None and destination.site_id is not None and destination.site_id != getattr(site, "pk", None):
+            raise serializers.ValidationError(
+                {"destination_location": "Destination location Site must match the allocation Site."}
+            )
         if source is not None and destination is not None and source.pk == destination.pk:
             raise serializers.ValidationError({"destination_location": "Source and destination locations must differ."})
         if quantity is not None and quantity <= 0:

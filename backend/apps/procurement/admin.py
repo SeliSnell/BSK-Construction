@@ -54,18 +54,18 @@ class GoodsReceivedLineInline(admin.TabularInline):
 
 @admin.register(Delivery)
 class DeliveryAdmin(AuditTrackedModelAdmin):
-    list_display = ("delivery_note_number", "purchase_order", "delivery_date", "status", "received_by")
-    list_filter = ("status", "delivery_date", "purchase_order__supplier__organization")
-    search_fields = ("delivery_note_number", "purchase_order__order_number", "notes")
+    list_display = ("delivery_note_number", "purchase_order", "site", "receiving_site", "delivery_date", "status", "received_by")
+    list_filter = ("status", "delivery_date", "purchase_order__supplier__organization", "purchase_order__purchase_request__material_request__site", "stock_location__site")
+    search_fields = ("delivery_note_number", "purchase_order__order_number", "purchase_order__purchase_request__material_request__site__name", "stock_location__site__name", "notes")
     readonly_fields = ("id", "status", "stock_location", "created_by", "received_by", "received_at", "created_at", "updated_at")
     inlines = (GoodsReceivedLineInline,)
 
 
 @admin.register(MaterialRequest)
 class MaterialRequestAdmin(AuditTrackedModelAdmin):
-    list_display = ("project", "requested_by", "need_by", "priority", "status", "created_at")
-    list_filter = ("status", "priority", "project__organization")
-    search_fields = ("project__name", "requested_by__username", "purpose", "reviewer_comment")
+    list_display = ("project", "site", "requested_by", "need_by", "priority", "status", "created_at")
+    list_filter = ("status", "priority", "project__organization", "site")
+    search_fields = ("project__name", "site__name", "site__code", "requested_by__username", "purpose", "reviewer_comment")
     readonly_fields = (
         "id", "requested_by", "submitted_at", "reviewed_by", "reviewed_at",
         "created_at", "updated_at",

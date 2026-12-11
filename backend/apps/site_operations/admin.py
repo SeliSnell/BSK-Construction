@@ -4,6 +4,7 @@ from apps.audit.admin_mixins import AuditTrackedModelAdmin
 
 from .models import (
     AttendanceRecord,
+    EquipmentCustody,
     EquipmentUsage,
     MaterialConsumption,
     SiteReport,
@@ -22,16 +23,19 @@ class SiteReportActivityInline(admin.TabularInline):
 class SiteReportAdmin(AuditTrackedModelAdmin):
     list_display = (
         "project",
+        "site",
         "report_type",
         "report_date",
         "status",
         "submitted_by",
         "reviewed_by",
     )
-    list_filter = ("project", "report_type", "status")
+    list_filter = ("project", "site", "report_type", "status")
     search_fields = (
         "project__name",
         "project__code",
+        "site__name",
+        "site__code",
         "submitted_by__username",
         "weather",
     )
@@ -42,6 +46,7 @@ class SiteReportAdmin(AuditTrackedModelAdmin):
 class WorkforceDeploymentAdmin(AuditTrackedModelAdmin):
     list_display = (
         "project",
+        "site",
         "user",
         "worker",
         "work_package",
@@ -50,9 +55,11 @@ class WorkforceDeploymentAdmin(AuditTrackedModelAdmin):
         "shift",
         "deployment_date",
     )
-    list_filter = ("project", "deployment_date")
+    list_filter = ("project", "site", "deployment_date")
     search_fields = (
         "project__name",
+        "site__name",
+        "site__code",
         "user__username",
         "worker__first_name",
         "worker__last_name",
@@ -73,13 +80,15 @@ class AttendanceRecordAdmin(AuditTrackedModelAdmin):
         "hours_worked",
         "recorded_by",
     )
-    list_filter = ("status", "attendance_date")
+    list_filter = ("deployment__site", "status", "attendance_date")
     search_fields = (
         "deployment__user__username",
         "deployment__worker__first_name",
         "deployment__worker__last_name",
         "deployment__worker__employee_id",
         "report__project__name",
+        "deployment__site__name",
+        "deployment__site__code",
     )
 
 
@@ -103,10 +112,46 @@ class EquipmentUsageAdmin(AuditTrackedModelAdmin):
     )
 
 
+@admin.register(EquipmentCustody)
+class EquipmentCustodyAdmin(admin.ModelAdmin):
+    list_display = (
+        "equipment_name",
+        "equipment_identifier",
+        "project",
+        "site",
+        "custodian_display",
+        "issued_at",
+        "is_returned",
+        "returned_at",
+    )
+    list_filter = ("project", "site", "returned_at")
+    search_fields = (
+        "project__name",
+        "site__name",
+        "site__code",
+        "equipment_name",
+        "equipment_identifier",
+        "issued_to_user__username",
+        "issued_to_worker__first_name",
+        "issued_to_worker__last_name",
+    )
+    readonly_fields = tuple(field.name for field in EquipmentCustody._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(MaterialConsumption)
 class MaterialConsumptionAdmin(AuditTrackedModelAdmin):
     list_display = (
         "project",
+        "site",
         "material_name",
         "material_identifier",
         "consumption_date",
@@ -115,9 +160,11 @@ class MaterialConsumptionAdmin(AuditTrackedModelAdmin):
         "work_package",
         "recorded_by",
     )
-    list_filter = ("project", "consumption_date")
+    list_filter = ("project", "site", "consumption_date")
     search_fields = (
         "project__name",
+        "site__name",
+        "site__code",
         "material_name",
         "material_identifier",
         "work_package__name",

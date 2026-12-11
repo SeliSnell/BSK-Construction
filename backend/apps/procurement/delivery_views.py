@@ -79,11 +79,15 @@ class DeliveryViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = Delivery.objects.select_related(
             "purchase_order__purchase_request__material_request__project__organization",
-            "purchase_order__supplier", "stock_location", "created_by", "received_by",
+            "purchase_order__purchase_request__material_request__site",
+            "purchase_order__supplier", "stock_location", "stock_location__site",
+            "created_by", "received_by",
         ).prefetch_related("items__purchase_order_line", "items__material")
         filters = (
             ("purchase_order", "purchase_order_id"),
             ("project", "purchase_order__purchase_request__material_request__project_id"),
+            ("site", "purchase_order__purchase_request__material_request__site_id"),
+            ("receiving_site", "stock_location__site_id"),
             ("status", "status"),
         )
         for param, field in filters:

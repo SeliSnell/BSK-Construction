@@ -8,6 +8,10 @@ type Project = {
   status: string; priority: string; approved_budget: string
   start_date: string | null; planned_completion_date: string | null
 }
+type SiteRecord = {
+  id: string; project: string; name: string; code: string; description: string
+  location: string; status: 'active' | 'inactive'; created_at: string; updated_at: string
+}
 type Lookup = {
   id: string
   name: string
@@ -205,7 +209,7 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
         </div>
         <div className="api-form-actions"><button className="button-secondary" onClick={() => setShowForm(false)} type="button">Cancel</button><button className="button-primary" type="submit">Create project</button></div>
       </form>}
-      {selectedProject ? <ProjectDetail project={selectedProject} canPlan={canPlan} onBack={() => setSelectedProject(null)} /> : hierarchyTab !== 'projects' ? (
+      {selectedProject ? <ProjectDetail project={selectedProject} canPlan={canPlan} canManage={canManage} onBack={() => setSelectedProject(null)} /> : hierarchyTab !== 'projects' ? (
         <section className="panel projects-directory">
           <div className="panel-heading">
             <div><span className="eyebrow">PROJECT HIERARCHY</span><h2>{hierarchyTab === 'developments' ? 'Developments' : hierarchyTab === 'phases' ? 'Development phases' : 'Project categories'}</h2></div>
@@ -248,13 +252,35 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
   )
 }
 
-function ProjectDetail({ project, canPlan, onBack }: { project: Project; canPlan: boolean; onBack: () => void }) {
+function ProjectDetail({ project, canPlan, canManage, onBack }: { project: Project; canPlan: boolean; canManage: boolean; onBack: () => void }) {
   const [progress, setProgress] = useState<Record<string, unknown> | null>(null)
   const [schedule, setSchedule] = useState<Record<string, unknown> | null>(null)
   const [workspace, setWorkspace] = useState<WorkspaceRecord | null>(null)
+  const [sites, setSites] = useState<SiteRecord[]>([])
+  const [selectedSiteId, setSelectedSiteId] = useState('')
+  const [editingSite, setEditingSite] = useState<SiteRecord | null>(null)
+  const [showSiteForm, setShowSiteForm] = useState(false)
+  const [siteLoading, setSiteLoading] = useState(true)
+  const [siteSaving, setSiteSaving] = useState(false)
+  const [siteNotice, setSiteNotice] = useState('')
   const [error, setError] = useState('')
+  const loadSites = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const result = await apiList<SiteRecord>(`/api/projects/sites/?project=${encodeURIComponent(project.id)}&page_size=100`, signal)
+      const rows = unwrapList(result)
+      setSites(rows)
+      setSelectedSiteId((current) => rows.some((site) => site.id === current) ? current : (rows.find((site) => site.status === 'active')?.id ?? rows[0]?.id ?? ''))
+    } catch (cause) {
+      if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errorText(cause))
+    } finally {
+      if (!signal?.aborted) setSiteLoading(false)
+    }
+  }, [project.id])
   useEffect(() => {
     const controller = new AbortController()
+    // oxlint-disable-next-line react/set-state-in-effect -- Reset loading before starting the new project's asynchronous Site request.
+    setSiteLoading(true)
+    void loadSites(controller.signal)
     const requests: Promise<unknown>[] = [
       apiRequest<WorkspaceRecord>(`/api/projects/${project.id}/workspace/`, { signal: controller.signal }),
     ]
@@ -273,7 +299,43 @@ function ProjectDetail({ project, canPlan, onBack }: { project: Project; canPlan
     })
       .catch((cause: unknown) => { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errorText(cause)) })
     return () => controller.abort()
-  }, [project.id, canPlan])
+  }, [project.id, canPlan, loadSites])
+
+  async function saveSite(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setSiteSaving(true); setError(''); setSiteNotice('')
+    try {
+      const saved = await apiRequest<SiteRecord>(editingSite ? `/api/projects/sites/${editingSite.id}/` : '/api/projects/sites/', {
+        method: editingSite ? 'PATCH' : 'POST',
+        body: JSON.stringify({
+          ...(!editingSite ? { project: project.id } : {}),
+          name: form.get('name'), code: form.get('code'),
+          description: form.get('description'), location: form.get('location'),
+        }),
+      })
+      setSites((current) => editingSite ? current.map((site) => site.id === saved.id ? saved : site) : [...current, saved].sort((a, b) => a.name.localeCompare(b.name)))
+      setSelectedSiteId(saved.id); setShowSiteForm(false); setEditingSite(null)
+      setSiteNotice(editingSite ? 'Site details updated.' : 'Site created.')
+    } catch (cause) { setError(errorText(cause)) }
+    finally { setSiteSaving(false) }
+  }
+
+  async function toggleSiteStatus(site: SiteRecord) {
+    setError(''); setSiteNotice('')
+    try {
+      const saved = await apiRequest<SiteRecord>(`/api/projects/sites/${site.id}/`, {
+        method: 'PATCH', body: JSON.stringify({ status: site.status === 'active' ? 'inactive' : 'active' }),
+      })
+      setSites((current) => current.map((row) => row.id === saved.id ? saved : row))
+      if (saved.status === 'inactive' && selectedSiteId === saved.id) {
+        setSelectedSiteId(sites.find((row) => row.id !== saved.id && row.status === 'active')?.id ?? '')
+      }
+      setSiteNotice(saved.status === 'active' ? 'Site reactivated.' : 'Site deactivated.')
+    } catch (cause) { setError(errorText(cause)) }
+  }
+
+  const selectedSite = sites.find((site) => site.id === selectedSiteId)
   return <section className="panel project-detail">
     <div className="panel-heading"><div><span className="eyebrow">{project.code}</span><h2>{project.name}</h2></div><button className="button-secondary" onClick={onBack} type="button">Back to projects</button></div>
     <p>{project.description || 'No project description provided.'}</p>
@@ -293,5 +355,26 @@ function ProjectDetail({ project, canPlan, onBack }: { project: Project; canPlan
       </article>)}
     </div>}
     {canPlan && <div className="project-facts"><span><small>Task progress</small>{progress ? `${progress.progress_percent ?? 0}%` : 'Loading…'}</span><span><small>Tasks complete</small>{progress ? `${progress.completed_task_count ?? 0} / ${progress.task_count ?? 0}` : 'Loading…'}</span><span><small>Milestones</small>{progress ? `${progress.achieved_milestone_count ?? 0} / ${progress.milestone_count ?? 0} achieved` : 'Loading…'}</span><span><small>Schedule items</small>{schedule ? String((schedule.tasks as unknown[] | undefined)?.length ?? 0) : 'Loading…'}</span></div>}
+    <section aria-labelledby="project-sites-title" className="projects-directory">
+      <div className="panel-heading"><div><span className="eyebrow">PROJECT WORK AREAS</span><h3 id="project-sites-title">Sites</h3></div>{canManage && <button className="button-primary" onClick={() => { setEditingSite(null); setShowSiteForm((open) => !open); setSiteNotice('') }} type="button">{showSiteForm ? 'Close form' : 'Add site'}</button>}</div>
+      {siteNotice && <div className="api-notice" role="status">{siteNotice}</div>}
+      {showSiteForm && canManage && <form className="api-form" onSubmit={saveSite}>
+        <div className="api-form-grid">
+          <label>Site name<input key={`site-name-${editingSite?.id ?? 'new'}`} name="name" required maxLength={200} defaultValue={editingSite?.name ?? ''} /></label>
+          <label>Site code<input key={`site-code-${editingSite?.id ?? 'new'}`} name="code" required maxLength={50} defaultValue={editingSite?.code ?? ''} /></label>
+          <label className="api-form-wide">Location description<input key={`site-location-${editingSite?.id ?? 'new'}`} name="location" maxLength={255} defaultValue={editingSite?.location ?? ''} /></label>
+          <label className="api-form-wide">Description<textarea key={`site-description-${editingSite?.id ?? 'new'}`} name="description" rows={2} defaultValue={editingSite?.description ?? ''} /></label>
+        </div>
+        <div className="api-form-actions"><button className="button-secondary" onClick={() => { setShowSiteForm(false); setEditingSite(null) }} type="button">Cancel</button><button className="button-primary" disabled={siteSaving} type="submit">{siteSaving ? 'Saving…' : editingSite ? 'Save site' : 'Create site'}</button></div>
+      </form>}
+      {siteLoading ? <p className="api-loading">Loading sites…</p> : sites.length ? <>
+        <label className="filter-control">Selected site<select aria-label="Select project site" onChange={(event) => setSelectedSiteId(event.target.value)} value={selectedSiteId}><option value="">Select a site</option>{sites.map((site) => <option disabled={site.status === 'inactive'} key={site.id} value={site.id}>{site.code} · {site.name}{site.status === 'inactive' ? ' (inactive)' : ''}</option>)}</select></label>
+        {selectedSite && <div className="project-facts"><span><small>Site</small>{selectedSite.name}</span><span><small>Code</small>{selectedSite.code}</span><span><small>Status</small>{selectedSite.status}</span><span><small>Location</small>{selectedSite.location || 'Not set'}</span></div>}
+        <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Site</th><th>Location</th><th>Status</th><th>Updated</th>{canManage && <th>Actions</th>}</tr></thead><tbody>{sites.map((site) => <tr key={site.id}>
+          <td><button className="project-link" onClick={() => setSelectedSiteId(site.id)} type="button">{site.name}</button><div className="project-meta">{site.code}</div></td><td>{site.location || '—'}</td><td><span className={`status-badge ${site.status}`}>{site.status}</span></td><td>{new Date(site.updated_at).toLocaleDateString()}</td>
+          {canManage && <td><div className="row-actions"><button className="text-button" onClick={() => { setEditingSite(site); setShowSiteForm(true); setSiteNotice('') }} type="button">Edit</button><button className="text-button" onClick={() => void toggleSiteStatus(site)} type="button">{site.status === 'active' ? 'Deactivate' : 'Reactivate'}</button></div></td>}
+        </tr>)}</tbody></table></div>
+      </> : <EmptyState description={canManage ? 'Add verified work areas to this project. Existing project records remain available without a site assignment.' : 'No sites have been configured for this project yet.'} icon="site" title="No sites configured" />}
+    </section>
   </section>
 }

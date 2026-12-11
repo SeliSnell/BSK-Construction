@@ -14,6 +14,7 @@ from .models import (
     ProjectTeamMember,
     Project,
     ProjectCategory,
+    Site,
     Task,
     TaskDependency,
     WorkPackage,
@@ -103,6 +104,35 @@ class ProjectCategorySerializer(serializers.ModelSerializer):
             "updated_at",
         )
         read_only_fields = ("id", "created_at", "updated_at")
+
+
+class SiteSerializer(serializers.ModelSerializer):
+    project = serializers.PrimaryKeyRelatedField(
+        queryset=Project.objects.filter(is_active=True),
+    )
+
+    class Meta:
+        model = Site
+        fields = (
+            "id",
+            "project",
+            "name",
+            "code",
+            "description",
+            "location",
+            "status",
+            "created_at",
+            "updated_at",
+        )
+        read_only_fields = ("id", "created_at", "updated_at")
+
+    def validate(self, attrs):
+        project = attrs.get("project", getattr(self.instance, "project", None))
+        if self.instance is not None and project != self.instance.project:
+            raise serializers.ValidationError(
+                {"project": "A site's project cannot be changed."}
+            )
+        return attrs
 
 
 class ProjectSerializer(serializers.ModelSerializer):

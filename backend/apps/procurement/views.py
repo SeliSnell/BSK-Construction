@@ -10,7 +10,7 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_model_change
 from config.api.responses import api_response
 
-from apps.projects.models import Project
+from apps.projects.models import Project, Site
 
 from .models import (
     MaterialRequest,
@@ -76,6 +76,14 @@ class MaterialRequestPermission(BasePermission):
                 return _has_project_grant(
                     request.user, project, ("materials-request",)
                 )
+            site_id = request.query_params.get("site")
+            if site_id:
+                site = Site.objects.filter(pk=site_id).select_related("project").first()
+                if site is None:
+                    return False
+                return _has_project_grant(
+                    request.user, site.project, MATERIAL_REQUEST_READ_PERMISSIONS
+                )
             return RoleAssignment.objects.filter(
                 user=request.user,
                 organization__is_active=True,
@@ -115,10 +123,11 @@ class MaterialRequestViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = MaterialRequest.objects.select_related(
-            "project__organization", "work_package", "task", "requested_by", "reviewed_by"
+            "project__organization", "site", "work_package", "task", "requested_by", "reviewed_by"
         ).prefetch_related("items__material")
         for param, field in (
             ("project", "project_id"),
+            ("site", "site_id"),
             ("work_package", "work_package_id"),
             ("task", "task_id"),
             ("requested_by", "requested_by_id"),

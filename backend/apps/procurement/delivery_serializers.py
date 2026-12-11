@@ -39,6 +39,14 @@ class DeliverySerializer(serializers.ModelSerializer):
         queryset=PurchaseOrder.objects.select_related("purchase_request__material_request__project")
     )
     stock_location = serializers.PrimaryKeyRelatedField(read_only=True)
+    site = serializers.PrimaryKeyRelatedField(
+        source="purchase_order.purchase_request.material_request.site",
+        read_only=True,
+    )
+    receiving_site = serializers.PrimaryKeyRelatedField(
+        source="stock_location.site",
+        read_only=True,
+    )
     items = GoodsReceivedLineSerializer(many=True)
     created_by = serializers.PrimaryKeyRelatedField(read_only=True)
     received_by = serializers.PrimaryKeyRelatedField(read_only=True)
@@ -46,7 +54,8 @@ class DeliverySerializer(serializers.ModelSerializer):
     class Meta:
         model = Delivery
         fields = (
-            "id", "purchase_order", "stock_location", "delivery_note_number", "delivery_date", "status",
+            "id", "purchase_order", "site", "stock_location", "receiving_site",
+            "delivery_note_number", "delivery_date", "status",
             "notes", "created_by", "received_by", "received_at", "items", "created_at", "updated_at",
         )
         read_only_fields = ("id", "status", "created_by", "received_by", "received_at", "created_at", "updated_at")

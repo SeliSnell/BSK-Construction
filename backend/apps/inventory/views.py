@@ -6,7 +6,7 @@ from rest_framework.permissions import BasePermission
 from apps.accounts.models import RoleAssignment
 from apps.audit.models import AuditAction
 from apps.audit.services import record_model_change
-from apps.projects.models import Project
+from apps.projects.models import Project, Site
 from config.api.responses import api_response
 
 from .models import Material, MaterialAllocation, StockBalance, StockLocation, StockMovement
@@ -221,6 +221,10 @@ class StockLocationPermission(BasePermission):
             return False
 
         project_id = request.query_params.get("project")
+        site_id = request.query_params.get("site")
+        if not project_id and site_id:
+            site = Site.objects.filter(pk=site_id).select_related("project").first()
+            project_id = site.project_id if site is not None else None
         project = Project.objects.filter(pk=project_id).first() if project_id else None
         if project is None or (
             organization_id and str(project.organization_id) != str(organization_id)
@@ -234,12 +238,18 @@ class StockLocationViewSet(viewsets.ModelViewSet):
     permission_classes = (StockLocationPermission,)
 
     def get_queryset(self):
-        queryset = StockLocation.objects.select_related("organization", "project")
+        queryset = StockLocation.objects.select_related("organization", "project", "site")
         for parameter, field in (("organization", "organization_id"), ("location_type", "location_type"), ("is_active", "is_active")):
             value = self.request.query_params.get(parameter)
             if value:
                 queryset = queryset.filter(**{field: value})
         project_id = self.request.query_params.get("project")
+        site_id = self.request.query_params.get("site")
+        if site_id:
+            queryset = queryset.filter(site_id=site_id)
+            if not project_id:
+                site = Site.objects.filter(pk=site_id).only("project_id").first()
+                project_id = site.project_id if site is not None else None
         if project_id:
             queryset = queryset.filter(Q(project_id=project_id) | Q(project__isnull=True))
         if self.request.user.is_superuser:
@@ -307,6 +317,9 @@ class StockBalanceViewSet(viewsets.ReadOnlyModelViewSet):
             value = self.request.query_params.get(parameter)
             if value:
                 queryset = queryset.filter(**{field: value})
+        site_id = self.request.query_params.get("site")
+        if site_id:
+            queryset = queryset.filter(location__site_id=site_id)
         if self.request.user.is_superuser:
             return queryset
         return queryset.filter(location__organization_id__in=_scoped_organizations(self.request.user, ("inventory-view", "inventory-manage")))
@@ -328,6 +341,10 @@ class MaterialAllocationPermission(BasePermission):
         if _organization_grants(request.user, ("inventory-view", "inventory-manage")).exists():
             return True
         project_id = request.query_params.get("project")
+        site_id = request.query_params.get("site")
+        if not project_id and site_id:
+            site = Site.objects.filter(pk=site_id).select_related("project").first()
+            project_id = site.project_id if site is not None else None
         if getattr(view, "action", None) == "retrieve":
             project_id = MaterialAllocation.objects.filter(
                 pk=view.kwargs.get("pk")
@@ -373,9 +390,10 @@ class MaterialAllocationViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, 
 
     def get_queryset(self):
         queryset = MaterialAllocation.objects.select_related(
-            "project__organization", "material", "source_location", "destination_location", "created_by"
+            "project__organization", "site", "material", "source_location",
+            "destination_location", "created_by"
         ).prefetch_related("stock_movements")
-        for parameter, field in (("project", "project_id"), ("material", "material_id"), ("source_location", "source_location_id"), ("destination_location", "destination_location_id")):
+        for parameter, field in (("project", "project_id"), ("site", "site_id"), ("material", "material_id"), ("source_location", "source_location_id"), ("destination_location", "destination_location_id")):
             value = self.request.query_params.get(parameter)
             if value:
                 queryset = queryset.filter(**{field: value})
@@ -451,6 +469,13 @@ class StockMovementViewSet(mixins.CreateModelMixin, mixins.ListModelMixin, mixin
 
     def get_queryset(self):
         queryset = StockMovement.objects.select_related("material", "from_location", "to_location", "created_by", "goods_received_line")
+        site_id = self.request.query_params.get("site")
+        if site_id:
+            queryset = queryset.filter(
+                Q(from_location__site_id=site_id)
+                | Q(to_location__site_id=site_id)
+                | Q(allocation__site_id=site_id)
+            ).distinct()
         for parameter, field in (("material", "material_id"), ("location", None), ("movement_type", "movement_type")):
             value = self.request.query_params.get(parameter)
             if value:

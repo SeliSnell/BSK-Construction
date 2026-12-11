@@ -65,6 +65,13 @@ class StockLocation(models.Model):
         "projects.Project", on_delete=models.PROTECT, null=True, blank=True,
         related_name="stock_locations",
     )
+    site = models.ForeignKey(
+        "projects.Site",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="stock_locations",
+    )
     code = models.CharField(max_length=60, blank=True)
     name = models.CharField(max_length=200)
     location_type = models.CharField(
@@ -114,6 +121,13 @@ class MaterialAllocation(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     project = models.ForeignKey(
         "projects.Project", on_delete=models.PROTECT, related_name="material_allocations"
+    )
+    site = models.ForeignKey(
+        "projects.Site",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="material_allocations",
     )
     material = models.ForeignKey(
         Material, on_delete=models.PROTECT, related_name="project_allocations"

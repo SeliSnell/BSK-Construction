@@ -11,6 +11,7 @@ from .models import (
     ProjectTeamMember,
     Project,
     ProjectCategory,
+    Site,
     Task,
     TaskDependency,
     WorkPackage,
@@ -79,6 +80,13 @@ class ProjectAdmin(AuditTrackedModelAdmin):
         "organization__name",
         "development_phase__name",
     )
+
+
+@admin.register(Site)
+class SiteAdmin(AuditTrackedModelAdmin):
+    list_display = ("name", "code", "project", "status", "updated_at")
+    list_filter = ("status", "project__organization")
+    search_fields = ("name", "code", "location", "project__name")
 
 
 @admin.register(WorkPackage)

@@ -29,6 +29,7 @@ from .models import (
     ProjectTeamMember,
     Project,
     ProjectCategory,
+    Site,
     Task,
     TaskDependency,
     WorkPackage,
@@ -41,6 +42,7 @@ from .serializers import (
     ProjectTeamMemberSerializer,
     ProjectCategorySerializer,
     ProjectSerializer,
+    SiteSerializer,
     MilestoneSerializer,
     TaskDependencySerializer,
     TaskSerializer,
@@ -70,10 +72,34 @@ class ProjectHierarchyViewSetMixin:
                 organization_id = (
                     development.organization_id if development is not None else None
                 )
+            elif isinstance(self, SiteViewSet):
+                project = Project.objects.filter(
+                    pk=self.request.data.get("project")
+                ).first()
+                organization_id = project.organization_id if project else None
             else:
                 organization_id = self.request.data.get("organization")
 
+            if isinstance(self, SiteViewSet):
+                project = Project.objects.filter(
+                    pk=self.request.data.get("project")
+                ).first()
+                return (
+                    (project.organization_id, project.pk)
+                    if project is not None
+                    else (None, None)
+                )
             return organization_id, None
+
+        if isinstance(self, SiteViewSet) and self.action == "list":
+            project_id = (
+                self.request.query_params.get("project")
+            )
+            if project_id:
+                project = Project.objects.filter(pk=project_id).first()
+                if project is not None:
+                    return project.organization_id, project.pk
+            return self.request.query_params.get("organization"), None
 
         if self.action == "list":
             organization_id = self.request.query_params.get("organization")
@@ -84,6 +110,12 @@ class ProjectHierarchyViewSetMixin:
                 project = Project.objects.filter(pk=self.kwargs["pk"]).first()
                 if project is not None:
                     return project.organization_id, project.pk
+            if isinstance(self, SiteViewSet):
+                site = Site.objects.filter(pk=self.kwargs["pk"]).select_related(
+                    "project"
+                ).first()
+                if site is not None:
+                    return site.project.organization_id, site.project_id
             if isinstance(self, DevelopmentViewSet):
                 development = Development.objects.filter(pk=self.kwargs["pk"]).first()
                 if development is not None:
@@ -113,6 +145,8 @@ class ProjectHierarchyViewSetMixin:
             return obj.development.organization_id, None
         if isinstance(obj, Project):
             return obj.organization_id, obj.pk
+        if isinstance(obj, Site):
+            return obj.project.organization_id, obj.project_id
         if isinstance(obj, ProjectCategory):
             return obj.organization_id, None
         if isinstance(obj, Task):
@@ -340,6 +374,103 @@ class ProjectCategoryViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet
             actor=self.request.user,
             entity=instance,
             action=AuditAction.DELETE,
+        )
+        instance.delete()
+
+
+class SitePermission(ScopedRolePermission):
+    """Allow a scoped site list while keeping its queryset project-filtered."""
+
+    def has_permission(self, request, view) -> bool:
+        if getattr(view, "action", None) != "list":
+            return super().has_permission(request, view)
+        if not request.user.is_authenticated:
+            return False
+        if request.user.is_superuser:
+            return True
+        assignments = RoleAssignment.objects.filter(
+            user=request.user,
+            organization__is_active=True,
+            role__is_active=True,
+            role__permissions__code="projects-view",
+        )
+        organization_id = request.query_params.get("organization")
+        if organization_id:
+            assignments = assignments.filter(organization_id=organization_id)
+        project_id = request.query_params.get("project")
+        if project_id:
+            assignments = assignments.filter(
+                Q(project_id__isnull=True) | Q(project_id=project_id)
+            )
+        return assignments.exists()
+
+
+class SiteViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
+    serializer_class = SiteSerializer
+    permission_classes = (SitePermission,)
+
+    def get_queryset(self):
+        queryset = Site.objects.select_related(
+            "project",
+            "project__organization",
+        )
+        project_id = self.request.query_params.get("project")
+        if project_id:
+            queryset = queryset.filter(project_id=project_id)
+        organization_id = self.request.query_params.get("organization")
+        if organization_id:
+            queryset = queryset.filter(project__organization_id=organization_id)
+        status_filter = self.request.query_params.get("status")
+        if status_filter:
+            queryset = queryset.filter(status=status_filter)
+        search = self.request.query_params.get("search")
+        if search:
+            queryset = queryset.filter(name__icontains=search)
+        if getattr(self.request.user, "is_superuser", False):
+            return queryset
+        return queryset.filter(
+            project__in=filter_projects_for_permission(
+                Project.objects.all(),
+                self.request.user,
+                "projects-view",
+            ).values("pk")
+        ).distinct()
+
+    def create(self, request: Request, *args, **kwargs) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        site = serializer.save()
+        record_model_change(
+            actor=request.user,
+            entity=site,
+            action=AuditAction.CREATE,
+            organization_id=site.project.organization_id,
+            project_id=site.project_id,
+        )
+        return api_response(
+            serializer.data,
+            message="Site created.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+    def perform_update(self, serializer):
+        site = serializer.save()
+        record_model_change(
+            actor=self.request.user,
+            entity=site,
+            action=AuditAction.UPDATE,
+            changed_fields=list(serializer.validated_data.keys()),
+            organization_id=site.project.organization_id,
+            project_id=site.project_id,
+        )
+
+    def perform_destroy(self, instance):
+        record_model_change(
+            actor=self.request.user,
+            entity=instance,
+            action=AuditAction.DELETE,
+            organization_id=instance.project.organization_id,
+            project_id=instance.project_id,
         )
         instance.delete()
 

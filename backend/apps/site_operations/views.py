@@ -7,7 +7,7 @@ from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Coalesce
 from django.http import FileResponse
 from django.utils import timezone
-from rest_framework import status, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import BasePermission
@@ -19,11 +19,12 @@ from apps.audit.models import AuditAction
 from apps.audit.services import record_model_change
 from apps.inventory.models import MaterialAllocation
 from apps.inventory.services import consume_material_allocation
-from apps.projects.models import Project
+from apps.projects.models import Project, Site
 from config.api.responses import api_response
 
 from .models import (
     AttendanceRecord,
+    EquipmentCustody,
     EquipmentUsage,
     MaterialConsumption,
     SiteReport,
@@ -34,6 +35,8 @@ from .models import (
 )
 from .serializers import (
     AttendanceRecordSerializer,
+    EquipmentCustodyReturnSerializer,
+    EquipmentCustodySerializer,
     EquipmentUsageSerializer,
     MaterialConsumptionSerializer,
     SiteReportActivitySerializer,
@@ -119,6 +122,12 @@ class SiteReportPermission(BasePermission):
             if project_id:
                 project = Project.objects.filter(pk=project_id).first()
         if project is None:
+            site_id = request.query_params.get("site")
+            if site_id:
+                site = Site.objects.filter(pk=site_id).select_related("project").first()
+                if site is not None:
+                    project = site.project
+        if project is None:
             return False
 
         if getattr(request.user, "is_superuser", False):
@@ -154,12 +163,23 @@ class SiteReportViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = SiteReport.objects.select_related(
             "project",
+            "site",
             "submitted_by",
             "reviewed_by",
+        ).prefetch_related(
+            "activities",
+            "workforce_deployments",
+            "attendance_records",
+            "equipment_usage_records",
+            "material_consumption_records",
+            "observations",
         )
         project_id = self.request.query_params.get("project")
         if project_id:
             queryset = queryset.filter(project_id=project_id)
+        site_id = self.request.query_params.get("site")
+        if site_id:
+            queryset = queryset.filter(site_id=site_id)
         report_type = self.request.query_params.get("report_type")
         if report_type:
             queryset = queryset.filter(report_type=report_type)
@@ -358,12 +378,16 @@ class SiteReportActivityViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = SiteReportActivity.objects.select_related(
             "report",
+            "report__site",
             "work_package",
             "task",
         )
         report_id = self.request.query_params.get("report")
         if report_id:
             queryset = queryset.filter(report_id=report_id)
+        site_id = self.request.query_params.get("site")
+        if site_id:
+            queryset = queryset.filter(report__site_id=site_id)
         if getattr(self.request.user, "is_superuser", False):
             return queryset
         assignments = RoleAssignment.objects.filter(
@@ -446,6 +470,13 @@ class WorkforcePermission(BasePermission):
                     project = Project.objects.filter(pk=project_id).first()
                     if project is None:
                         return False
+            if project is None:
+                site_id = request.query_params.get("site")
+                if site_id:
+                    site = Site.objects.filter(pk=site_id).select_related("project").first()
+                    if site is None:
+                        return False
+                    project = site.project
 
         if project is None:
             if view_action in {"list", "summary"}:
@@ -491,6 +522,7 @@ class WorkforceDeploymentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = WorkforceDeployment.objects.select_related(
             "project",
+            "site",
             "report",
             "user",
             "worker",
@@ -502,6 +534,9 @@ class WorkforceDeploymentViewSet(viewsets.ModelViewSet):
         project_id = self.request.query_params.get("project")
         if project_id:
             queryset = queryset.filter(project_id=project_id)
+        site_id = self.request.query_params.get("site")
+        if site_id:
+            queryset = queryset.filter(site_id=site_id)
         report_id = self.request.query_params.get("report")
         if report_id:
             queryset = queryset.filter(report_id=report_id)
@@ -642,6 +677,7 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
         queryset = AttendanceRecord.objects.select_related(
             "deployment",
             "deployment__project",
+            "deployment__site",
             "deployment__user",
             "deployment__worker",
             "deployment__work_package",
@@ -652,6 +688,9 @@ class AttendanceRecordViewSet(viewsets.ModelViewSet):
         project_id = self.request.query_params.get("project")
         if project_id:
             queryset = queryset.filter(deployment__project_id=project_id)
+        site_id = self.request.query_params.get("site")
+        if site_id:
+            queryset = queryset.filter(deployment__site_id=site_id)
         report_id = self.request.query_params.get("report")
         if report_id:
             queryset = queryset.filter(report_id=report_id)
@@ -896,6 +935,170 @@ class EquipmentUsageViewSet(viewsets.ModelViewSet):
         instance.delete()
 
 
+class EquipmentCustodyPermission(BasePermission):
+    message = "You do not have permission to access equipment custody records."
+
+    def has_permission(self, request, view) -> bool:
+        if not request.user.is_authenticated:
+            return False
+        if getattr(request.user, "is_superuser", False):
+            return True
+        action_name = getattr(view, "action", None)
+        custody = None
+        custody_id = view.kwargs.get("pk")
+        if custody_id:
+            custody = EquipmentCustody.objects.filter(pk=custody_id).select_related(
+                "project"
+            ).first()
+        project = custody.project if custody is not None else None
+        if project is None:
+            project_id = request.data.get("project") or request.query_params.get(
+                "project"
+            )
+            if project_id:
+                project = Project.objects.filter(pk=project_id).first()
+        if project is None:
+            site_id = request.data.get("site") or request.query_params.get("site")
+            if site_id:
+                site = Site.objects.filter(pk=site_id).select_related("project").first()
+                project = site.project if site is not None else None
+        if project is None:
+            return False
+
+        permission_codes = (
+            ("equipment-manage",)
+            if action_name in {"create", "return_equipment"}
+            else ("equipment-view", "equipment-manage")
+        )
+        return RoleAssignment.objects.filter(
+            user=request.user,
+            organization=project.organization,
+            organization__is_active=True,
+            role__is_active=True,
+            role__permissions__code__in=permission_codes,
+        ).filter(Q(project_id__isnull=True) | Q(project_id=project.pk)).exists()
+
+
+class EquipmentCustodyViewSet(
+    mixins.CreateModelMixin,
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
+):
+    serializer_class = EquipmentCustodySerializer
+    permission_classes = (EquipmentCustodyPermission,)
+
+    def get_queryset(self):
+        queryset = EquipmentCustody.objects.select_related(
+            "project",
+            "site",
+            "issued_to_user",
+            "issued_to_worker",
+            "issued_by",
+            "returned_by",
+        )
+        project_id = self.request.query_params.get("project")
+        if project_id:
+            queryset = queryset.filter(project_id=project_id)
+        site_id = self.request.query_params.get("site")
+        if site_id:
+            queryset = queryset.filter(site_id=site_id)
+        equipment_identifier = self.request.query_params.get("equipment_identifier")
+        if equipment_identifier:
+            queryset = queryset.filter(equipment_identifier=equipment_identifier)
+        custodian_user = self.request.query_params.get("issued_to_user")
+        if custodian_user:
+            queryset = queryset.filter(issued_to_user_id=custodian_user)
+        custodian_worker = self.request.query_params.get("issued_to_worker")
+        if custodian_worker:
+            queryset = queryset.filter(issued_to_worker_id=custodian_worker)
+        status_filter = self.request.query_params.get("status")
+        if status_filter == "issued":
+            queryset = queryset.filter(returned_at__isnull=True)
+        elif status_filter == "returned":
+            queryset = queryset.filter(returned_at__isnull=False)
+        elif status_filter:
+            return queryset.none()
+
+        if getattr(self.request.user, "is_superuser", False):
+            return queryset
+        assignments = RoleAssignment.objects.filter(
+            user=self.request.user,
+            organization__is_active=True,
+            role__is_active=True,
+            role__permissions__code__in=("equipment-view", "equipment-manage"),
+        )
+        organization_ids = assignments.filter(
+            project_id__isnull=True,
+        ).values("organization_id")
+        project_ids = assignments.filter(project_id__isnull=False).values("project_id")
+        return queryset.filter(
+            Q(project__organization_id__in=organization_ids)
+            | Q(project_id__in=project_ids)
+        ).distinct()
+
+    def create(self, request: Request, *args, **kwargs) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        custody = serializer.save(issued_by=request.user)
+        record_model_change(
+            actor=request.user,
+            entity=custody,
+            action=AuditAction.CREATE,
+            organization_id=custody.project.organization_id,
+            project_id=custody.project_id,
+        )
+        return api_response(
+            self.get_serializer(custody).data,
+            message="Equipment issued into custody.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+    def retrieve(self, request: Request, *args, **kwargs) -> Response:
+        custody = self.get_object()
+        return api_response(self.get_serializer(custody).data, message="Equipment custody record.")
+
+    @action(detail=True, methods=("post",), url_path="return", url_name="return")
+    @transaction.atomic
+    def return_equipment(self, request: Request, pk=None) -> Response:
+        custody = self.get_object()
+        custody = EquipmentCustody.objects.select_for_update().select_related(
+            "project", "site", "issued_to_user", "issued_to_worker", "issued_by", "returned_by"
+        ).get(pk=custody.pk)
+        if custody.is_returned:
+            return api_response(
+                None,
+                message="Equipment has already been returned.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        serializer = EquipmentCustodyReturnSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        custody.returned_by = request.user
+        custody.returned_at = timezone.now()
+        custody.condition_in = serializer.validated_data.get("condition_in", "")
+        custody.return_notes = serializer.validated_data.get("return_notes", "")
+        custody.save(
+            update_fields=(
+                "returned_by",
+                "returned_at",
+                "condition_in",
+                "return_notes",
+            )
+        )
+        record_model_change(
+            actor=request.user,
+            entity=custody,
+            action=AuditAction.STATUS_CHANGE,
+            changed_fields=("returned_by", "returned_at", "condition_in", "return_notes"),
+            organization_id=custody.project.organization_id,
+            project_id=custody.project_id,
+        )
+        return api_response(
+            self.get_serializer(custody).data,
+            message="Equipment return recorded.",
+        )
+
+
 class MaterialConsumptionPermission(BasePermission):
     message = "You do not have permission to access material consumption records."
 
@@ -914,22 +1117,27 @@ class MaterialConsumptionPermission(BasePermission):
             if project_id:
                 project = Project.objects.filter(pk=project_id).first()
         if project is None:
+            site_id = request.data.get("site") or request.query_params.get("site")
+            if site_id:
+                site = Site.objects.filter(pk=site_id).select_related("project").first()
+                project = site.project if site is not None else None
+        if project is None:
             return False
         if getattr(request.user, "is_superuser", False):
             return True
 
-        permission_code = (
-            "materials-consumption-manage"
+        permission_codes = (
+            ("materials-consumption-manage",)
             if getattr(view, "action", None)
             in {"create", "update", "partial_update", "destroy"}
-            else "materials-consumption-view"
+            else ("materials-consumption-view", "materials-consumption-manage")
         )
         return RoleAssignment.objects.filter(
             user=request.user,
             organization=project.organization,
             organization__is_active=True,
             role__is_active=True,
-            role__permissions__code=permission_code,
+            role__permissions__code__in=permission_codes,
         ).filter(
             Q(project_id__isnull=True) | Q(project_id=project.pk)
         ).exists()
@@ -942,6 +1150,7 @@ class MaterialConsumptionViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = MaterialConsumption.objects.select_related(
             "project",
+            "site",
             "report",
             "work_package",
             "task",
@@ -952,6 +1161,9 @@ class MaterialConsumptionViewSet(viewsets.ModelViewSet):
         project_id = self.request.query_params.get("project")
         if project_id:
             queryset = queryset.filter(project_id=project_id)
+        site_id = self.request.query_params.get("site")
+        if site_id:
+            queryset = queryset.filter(site_id=site_id)
         report_id = self.request.query_params.get("report")
         if report_id:
             queryset = queryset.filter(report_id=report_id)
@@ -1076,12 +1288,16 @@ class SiteReportAttachmentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = SiteReportAttachment.objects.select_related(
             "report",
+            "report__site",
             "report__project",
             "uploaded_by",
         )
         report_id = self.request.query_params.get("report")
         if report_id:
             queryset = queryset.filter(report_id=report_id)
+        site_id = self.request.query_params.get("site")
+        if site_id:
+            queryset = queryset.filter(report__site_id=site_id)
         project_id = self.request.query_params.get("project")
         if project_id:
             queryset = queryset.filter(report__project_id=project_id)
@@ -1199,6 +1415,12 @@ class SiteObservationPermission(BasePermission):
             if project_id:
                 project = Project.objects.filter(pk=project_id).first()
         if project is None:
+            site_id = request.query_params.get("site")
+            if site_id:
+                site = Site.objects.filter(pk=site_id).select_related("project").first()
+                if site is not None:
+                    project = site.project
+        if project is None:
             return False
         if getattr(request.user, "is_superuser", False):
             return True
@@ -1257,6 +1479,7 @@ class SiteObservationViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = SiteObservation.objects.select_related(
             "report",
+            "report__site",
             "report__project",
             "work_package",
             "task",
@@ -1266,6 +1489,9 @@ class SiteObservationViewSet(viewsets.ModelViewSet):
         report_id = self.request.query_params.get("report")
         if report_id:
             queryset = queryset.filter(report_id=report_id)
+        site_id = self.request.query_params.get("site")
+        if site_id:
+            queryset = queryset.filter(report__site_id=site_id)
         project_id = self.request.query_params.get("project")
         if project_id:
             queryset = queryset.filter(report__project_id=project_id)

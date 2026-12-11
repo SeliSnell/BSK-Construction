@@ -71,9 +71,11 @@ def create_stock_movement(*, movement_type, material, quantity, actor, from_loca
 
 @transaction.atomic
 def create_material_allocation(*, project, material, source_location, destination_location,
-                               quantity, actor, notes="", purchase_request_line=None):
+                               quantity, actor, notes="", purchase_request_line=None,
+                               site=None):
     allocation = MaterialAllocation.objects.create(
         project=project,
+        site=site,
         material=material,
         purchase_request_line=purchase_request_line,
         source_location=source_location,

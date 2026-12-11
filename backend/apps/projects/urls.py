@@ -9,6 +9,7 @@ from .views import (
     ProjectContractorViewSet,
     ProjectViewSet,
     ProjectTeamMemberViewSet,
+    SiteViewSet,
     TaskDependencyViewSet,
     TaskViewSet,
     WorkPackageViewSet,
@@ -19,6 +20,7 @@ router = DefaultRouter()
 router.register("developments", DevelopmentViewSet, basename="development")
 router.register("phases", DevelopmentPhaseViewSet, basename="development-phase")
 router.register("categories", ProjectCategoryViewSet, basename="project-category")
+router.register("sites", SiteViewSet, basename="site")
 router.register("work-packages", WorkPackageViewSet, basename="work-package")
 router.register("tasks", TaskViewSet, basename="task")
 router.register("task-dependencies", TaskDependencyViewSet, basename="task-dependency")

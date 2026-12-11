@@ -3,10 +3,16 @@ import { apiDelete, apiDownload, apiList, apiRequest, ApiError, unwrapList } fro
 import { EmptyState } from './Feedback'
 
 type ProjectOption = { id: string; name: string; code: string }
+type SiteOption = { id: string; project: string; name: string; code: string; status: string }
+type PlannedWork = { id: string; project: string; work_package?: string | null; name: string; is_active: boolean }
+type ReportActivity = { id: string; report: string; task: string | null; work_package: string | null; description: string; work_completed: string; work_in_progress: string; quantity: string | null; unit: string; sequence: number }
+type EquipmentRecord = { id: string; report: string | null; equipment_name: string; equipment_identifier: string; usage_date: string; hours_used: string; notes: string }
+type FieldRecordGroup = { count: number; records: { id: string; url: string }[] }
 type SiteReport = {
-  id: string; project: string; report_type: string; report_date: string; period_start: string | null; period_end: string | null
+  id: string; project: string; site: string | null; report_type: string; report_date: string; period_start: string | null; period_end: string | null
   weather: string; work_summary: string; work_in_progress: string; challenges: string; delays: string
   safety_observations: string; quality_observations: string; supervisor_comment: string; status: string
+  field_records?: Record<string, FieldRecordGroup>
 }
 type SiteObservation = {
   id: string; report: string; category: 'quality' | 'safety' | 'issue'; severity: 'low' | 'medium' | 'high' | 'critical'
@@ -16,7 +22,7 @@ type SiteObservation = {
   work_package: string | null; task: string | null
 }
 type MaterialAllocation = {
-  id: string; project: string; material_name: string; material_code: string; unit_of_measure: string
+  id: string; project: string; site: string | null; material_name: string; material_code: string; unit_of_measure: string
   destination_location_name: string; allocated_quantity: string; remaining_quantity: string
 }
 type MaterialConsumption = {
@@ -29,7 +35,8 @@ type ReportAttachment = {
 }
 type Props = {
   projects: ProjectOption[]; canSubmit: boolean; canReview: boolean; canViewConsumption: boolean; canManageConsumption: boolean
-  canViewObservations: boolean; canManageObservations: boolean
+  canViewObservations: boolean; canManageObservations: boolean; canManageWorkforce: boolean; canRequestMaterials: boolean
+  canViewEquipment: boolean; canManageEquipment: boolean; onNavigate: (page: string) => void
 }
 
 function messageFor(error: unknown) {
@@ -50,7 +57,7 @@ function formatFileSize(size: number) {
   return `${(size / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export function SiteOperationsPage({ projects, canSubmit, canReview, canViewConsumption, canManageConsumption, canViewObservations, canManageObservations }: Props) {
+export function SiteOperationsPage({ projects, canSubmit, canReview, canViewConsumption, canManageConsumption, canViewObservations, canManageObservations, canManageWorkforce, canRequestMaterials, canViewEquipment, canManageEquipment, onNavigate }: Props) {
   const [reports, setReports] = useState<SiteReport[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -59,6 +66,16 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
   const [filter, setFilter] = useState('all')
   const [editing, setEditing] = useState<SiteReport | null>(null)
   const [creating, setCreating] = useState(false)
+  const [formProjectId, setFormProjectId] = useState('')
+  const [formSiteId, setFormSiteId] = useState('')
+  const [sites, setSites] = useState<SiteOption[]>([])
+  const [activities, setActivities] = useState<ReportActivity[]>([])
+  const [equipmentUsage, setEquipmentUsage] = useState<EquipmentRecord[]>([])
+  const [workPackages, setWorkPackages] = useState<PlannedWork[]>([])
+  const [tasks, setTasks] = useState<PlannedWork[]>([])
+  const [activitySaving, setActivitySaving] = useState(false)
+  const [consumptionReport, setConsumptionReport] = useState<SiteReport | null>(null)
+  const [observationReport, setObservationReport] = useState<SiteReport | null>(null)
   const [reviewingId, setReviewingId] = useState('')
   const [reviewComment, setReviewComment] = useState('')
   const [transitioningId, setTransitioningId] = useState('')
@@ -70,6 +87,15 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
   const [attachmentActionId, setAttachmentActionId] = useState('')
   const attachmentController = useRef<AbortController | null>(null)
   const projectScope = projects.map((project) => project.id).join(',')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    const projectIds = projectScope.split(',').filter(Boolean)
+    void Promise.all(projectIds.map((id) => apiList<SiteOption>(`/api/projects/sites/?project=${encodeURIComponent(id)}&page_size=100`, controller.signal)))
+      .then((pages) => setSites(pages.flatMap(unwrapList)))
+      .catch((cause) => { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(messageFor(cause)) })
+    return () => controller.abort()
+  }, [projectScope])
 
   const loadReports = useCallback(async (signal?: AbortSignal) => {
     if (!canSubmit && !canReview) {
@@ -106,8 +132,18 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
     setAttachmentsLoading(true)
     setError('')
     try {
-      const result = await apiList<ReportAttachment>(`/api/site/attachments/?report=${encodeURIComponent(report.id)}&page_size=100`, controller.signal)
+      const [result, activityResult, packageResult, taskResult, equipmentResult] = await Promise.all([
+        apiList<ReportAttachment>(`/api/site/attachments/?report=${encodeURIComponent(report.id)}&page_size=100`, controller.signal),
+        apiList<ReportActivity>(`/api/site/activities/?report=${encodeURIComponent(report.id)}&page_size=100`, controller.signal),
+        apiList<PlannedWork>(`/api/projects/work-packages/?project=${encodeURIComponent(report.project)}&page_size=100`, controller.signal).catch(() => [] as PlannedWork[]),
+        apiList<PlannedWork>(`/api/projects/tasks/?project=${encodeURIComponent(report.project)}&page_size=200`, controller.signal).catch(() => [] as PlannedWork[]),
+        canViewEquipment ? apiList<EquipmentRecord>(`/api/site/equipment-usage/?report=${encodeURIComponent(report.id)}&page_size=100`, controller.signal) : Promise.resolve([] as EquipmentRecord[]),
+      ])
       setAttachments(unwrapList(result))
+      setActivities(unwrapList(activityResult))
+      setWorkPackages(unwrapList(packageResult))
+      setTasks(unwrapList(taskResult))
+      setEquipmentUsage(unwrapList(equipmentResult))
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(messageFor(cause))
     } finally {
@@ -120,11 +156,19 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
       attachmentController.current?.abort()
       setExpandedReportId('')
       setAttachments([])
+      setActivities([])
+      setEquipmentUsage([])
+      setWorkPackages([])
+      setTasks([])
       return
     }
 
     setExpandedReportId(report.id)
     setAttachments([])
+    setActivities([])
+    setEquipmentUsage([])
+    setWorkPackages([])
+    setTasks([])
     void loadAttachments(report)
   }
 
@@ -197,6 +241,45 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
     finally { setSaving(false) }
   }
 
+  async function addActivity(report: SiteReport, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setActivitySaving(true); setError(''); setNotice('')
+    const form = event.currentTarget
+    const values = Object.fromEntries(new FormData(form).entries())
+    try {
+      const saved = await apiRequest<ReportActivity>('/api/site/activities/', {
+        method: 'POST',
+        body: JSON.stringify({ ...values, report: report.id, work_package: values.work_package || null, task: values.task || null, quantity: values.quantity || null, sequence: activities.length + 1 }),
+      })
+      setActivities((current) => [...current, saved])
+      setNotice('Work activity added to the draft report.')
+      await loadReports()
+      form.reset()
+    } catch (cause) { setError(messageFor(cause)) }
+    finally { setActivitySaving(false) }
+  }
+
+  async function addEquipmentUsage(report: SiteReport, event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setActivitySaving(true); setError(''); setNotice('')
+    const form = event.currentTarget
+    const values = Object.fromEntries(new FormData(form).entries())
+    try {
+      const saved = await apiRequest<EquipmentRecord>('/api/site/equipment-usage/', {
+        method: 'POST',
+        body: JSON.stringify({ ...values, project: report.project, report: report.id, usage_date: report.report_date }),
+      })
+      setEquipmentUsage((current) => [saved, ...current])
+      setNotice('Equipment use recorded against the draft report.')
+      await loadReports()
+      form.reset()
+    } catch (cause) { setError(messageFor(cause)) }
+    finally { setActivitySaving(false) }
+  }
+
+  function continueIn(page: string, report: SiteReport) {
+    sessionStorage.setItem('site-workflow-context', JSON.stringify({ project: report.project, site: report.site, report: report.id, report_date: report.report_date }))
+    onNavigate(page)
+  }
+
   async function transition(report: SiteReport, action: 'submit' | 'review', decision?: 'approved' | 'returned') {
     setTransitioningId(report.id)
     setError(''); setNotice('')
@@ -227,13 +310,14 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
   }
 
   return <div className="site-page">
-    <div className="page-heading"><div><span className="eyebrow">FIELD WORKSPACE</span><h1>Site operations</h1><p>Capture daily site conditions and work progress, then submit reports for review.</p></div>{canSubmit && <button className="button-primary" onClick={() => { setEditing(null); setCreating((open) => !open); setNotice('') }} type="button">{creating ? 'Close form' : 'New site report'}</button>}</div>
+    <div className="page-heading"><div><span className="eyebrow">FIELD WORKSPACE</span><h1>Site operations</h1><p>Capture daily site conditions and work progress, then submit reports for review.</p></div>{canSubmit && <button className="button-primary" onClick={() => { setEditing(null); setFormProjectId(''); setFormSiteId(''); setCreating((open) => !open); setNotice('') }} type="button">{creating ? 'Close form' : 'New site report'}</button>}</div>
     {error && <div className="api-alert" role="alert">{error}<button onClick={retry} type="button">Retry</button></div>}
     {notice && <div className="api-notice" role="status">{notice}</div>}
     {creating && <form className="panel api-form" onSubmit={saveReport}>
       <div className="panel-heading"><div><span className="eyebrow">{editing ? 'EDIT REPORT' : 'NEW REPORT'}</span><h2>{editing ? 'Update site report' : 'Create site report'}</h2></div></div>
       <div className="api-form-grid">
-        <label>Project<select name="project" required defaultValue={editing?.project ?? ''} disabled={Boolean(editing)}><option value="">Select project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></label>
+        <label>Project<select name="project" required onChange={(event) => { setFormProjectId(event.target.value); setFormSiteId('') }} value={editing?.project ?? formProjectId} disabled={Boolean(editing)}><option value="">Select project</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></label>
+        <label>Site / work area<select name="site" onChange={(event) => setFormSiteId(event.target.value)} value={editing?.site ?? formSiteId}><option value="">Project-wide / not assigned</option>{sites.filter((site) => site.project === (editing?.project ?? formProjectId) && (site.status === 'active' || site.id === editing?.site)).map((site) => <option key={site.id} value={site.id}>{site.code ? `${site.code} · ` : ''}{site.name}{site.status !== 'active' ? ' · inactive (existing)' : ''}</option>)}</select></label>
         <label>Report type<select name="report_type" defaultValue={editing?.report_type ?? 'daily'}><option value="daily">Daily</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="periodic">Periodic</option></select></label>
         <label>Report date<input name="report_date" required type="date" defaultValue={editing?.report_date ?? today()} /></label>
         <label>Weather<input name="weather" maxLength={100} defaultValue={editing?.weather ?? ''} placeholder="e.g. Clear, light rain" /></label>
@@ -264,7 +348,7 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
             <td data-label="Actions">
               <div className="row-actions">
                 {canSubmit && ['draft', 'returned'].includes(report.status) && <>
-                  <button className="text-button" disabled={transitioningId === report.id} onClick={() => { setEditing(report); setCreating(true); setNotice('') }} type="button">Edit</button>
+                  <button className="text-button" disabled={transitioningId === report.id} onClick={() => { setEditing(report); setFormProjectId(report.project); setFormSiteId(report.site ?? ''); setCreating(true); setNotice('') }} type="button">Edit</button>
                   <button className="text-button" disabled={transitioningId === report.id} onClick={() => void transition(report, 'submit')} type="button">Submit</button>
                 </>}
                 {canReview && report.status === 'submitted' && <button className="text-button" onClick={() => { setReviewingId((current) => current === report.id ? '' : report.id); setReviewComment(report.supervisor_comment); setNotice('') }} type="button">{reviewingId === report.id ? 'Close review' : 'Review'}</button>}
@@ -272,7 +356,7 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
               {canReview && reviewingId === report.id && report.status === 'submitted' && <div className="review-controls">
                 <label>Supervisor comment<textarea onChange={(event) => setReviewComment(event.target.value)} rows={2} value={reviewComment} /></label>
                 <div className="row-actions">
-                  <button className="text-button" disabled={transitioningId === report.id} onClick={() => void transition(report, 'review', 'approved')} type="button">{transitioningId === report.id ? 'Saving…' : 'Approve'}</button>
+                  <button className="text-button" disabled={transitioningId === report.id} onClick={() => void transition(report, 'review', 'approved')} type="button">{transitioningId === report.id ? 'Saving…' : 'Accept report'}</button>
                   <button className="text-button danger-text" disabled={transitioningId === report.id} onClick={() => void transition(report, 'review', 'returned')} type="button">Return for correction</button>
                 </div>
               </div>}
@@ -281,9 +365,41 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
           {expandedReportId === report.id && <tr className="site-evidence-row"><td colSpan={8}>
             <section aria-labelledby={`report-evidence-${report.id}-title`} className="attachment-panel" id={`report-evidence-${report.id}`}>
               <div className="attachment-panel-heading">
-                <div><span className="eyebrow">FIELD EVIDENCE</span><h3 id={`report-evidence-${report.id}-title`}>Attachments for {projectLabel(report.project)}</h3></div>
+                <div><span className="eyebrow">FIELD WORKFLOW · {report.status.toUpperCase()}</span><h3 id={`report-evidence-${report.id}-title`}>Daily record · {projectLabel(report.project)} · {report.report_date}</h3></div>
                 <button className="text-button" onClick={() => toggleAttachments(report)} type="button">Close</button>
               </div>
+              <ol aria-label="Supervisor to PM workflow" className="field-workflow-steps">
+                <li><strong>Assigned work</strong><span>{report.field_records?.work_activities?.count ?? activities.length} activities</span></li>
+                <li><strong>Team & attendance</strong><span>{report.field_records?.workforce_deployments?.count ?? 0} deployed · {report.field_records?.attendance?.count ?? 0} attendance</span>{canManageWorkforce && report.status === 'draft' && <button className="text-button" onClick={() => continueIn('Workforce', report)} type="button">Open workforce</button>}</li>
+                <li><strong>Resources</strong><span>{report.field_records?.equipment_usage?.count ?? 0} equipment · {report.field_records?.material_consumption?.count ?? 0} material use</span>{canSubmit && report.status === 'draft' && <div className="row-actions">{canManageEquipment && <button className="text-button" onClick={() => document.getElementById(`equipment-entry-${report.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })} type="button">Record equipment use</button>}{canManageConsumption && <button className="text-button" onClick={() => { setConsumptionReport(report); document.getElementById('material-consumption-workflow')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }} type="button">Record material use</button>}{canRequestMaterials && <button className="text-button" onClick={() => continueIn('Procurement', report)} type="button">Request materials</button>}</div>}</li>
+                <li><strong>Evidence & observations</strong><span>{attachments.length} attachments · {report.field_records?.observations?.count ?? 0} observations</span>{canManageObservations && report.status === 'draft' && <button className="text-button" onClick={() => { setObservationReport(report); document.getElementById('site-observations-workflow')?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }} type="button">Record observation</button>}</li>
+                <li><strong>Submit & review</strong><span>{report.status === 'approved' ? 'Accepted by PM' : report.status === 'returned' ? 'Returned for correction' : report.status === 'submitted' ? 'Awaiting PM review' : 'Ready when field records are complete'}</span></li>
+              </ol>
+              <section aria-label="Work completed" className="report-activity-section">
+                <div className="attachment-panel-heading"><div><span className="eyebrow">WORK & TASKS</span><h4>Activities recorded against this report</h4></div></div>
+                {activities.length ? <ul className="attachment-list">{activities.map((activity) => <li key={activity.id}><div className="attachment-file-copy"><strong>{activity.description}</strong><span>{activity.task ? `Task: ${tasks.find((task) => task.id === activity.task)?.name ?? 'Linked task'} · ` : ''}{activity.work_completed || activity.work_in_progress || 'No progress note'}{activity.quantity ? ` · ${activity.quantity} ${activity.unit}` : ''}</span></div></li>)}</ul> : <p className="attachment-empty">No work activities are linked yet.</p>}
+                {canSubmit && report.status === 'draft' && <form className="attachment-upload-form" onSubmit={(event) => void addActivity(report, event)}>
+                  <label>Work package<select name="work_package" defaultValue=""><option value="">Not linked</option>{workPackages.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+                  <label>Assigned task<select name="task" defaultValue=""><option value="">Not linked</option>{tasks.filter((item) => item.is_active).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+                  <label>Work activity<input maxLength={500} name="description" required /></label>
+                  <label>Completed<textarea name="work_completed" rows={2} /></label>
+                  <label>In progress<textarea name="work_in_progress" rows={2} /></label>
+                  <label>Quantity<input min="0" name="quantity" step="0.01" type="number" /></label>
+                  <label>Unit<input maxLength={50} name="unit" placeholder="m, m², units" /></label>
+                  <button className="button-primary" disabled={activitySaving} type="submit">{activitySaving ? 'Saving…' : 'Add work activity'}</button>
+                </form>}
+              </section>
+              {canViewEquipment && <section aria-label="Equipment usage" className="report-activity-section" id={`equipment-entry-${report.id}`}>
+                <div className="attachment-panel-heading"><div><span className="eyebrow">EQUIPMENT USE</span><h4>Equipment recorded against this report</h4></div></div>
+                {equipmentUsage.length ? <ul className="attachment-list">{equipmentUsage.map((item) => <li key={item.id}><div className="attachment-file-copy"><strong>{item.equipment_name}{item.equipment_identifier ? ` · ${item.equipment_identifier}` : ''}</strong><span>{item.hours_used} hours{item.notes ? ` · ${item.notes}` : ''}</span></div></li>)}</ul> : <p className="attachment-empty">No equipment use has been recorded.</p>}
+                {canManageEquipment && report.status === 'draft' && <form className="attachment-upload-form" onSubmit={(event) => void addEquipmentUsage(report, event)}>
+                  <label>Equipment<input maxLength={150} name="equipment_name" required /></label>
+                  <label>Equipment ID (optional)<input maxLength={100} name="equipment_identifier" /></label>
+                  <label>Hours used<input min="0" name="hours_used" required step="0.25" type="number" /></label>
+                  <label>Notes<input maxLength={500} name="notes" /></label>
+                  <button className="button-primary" disabled={activitySaving} type="submit">Record equipment use</button>
+                </form>}
+              </section>}
               {attachmentsLoading ? <p className="api-loading">Loading evidence…</p> : attachments.length ? <ul className="attachment-list">
                 {attachments.map((attachment) => <li key={attachment.id}>
                   <div className="attachment-file-copy">
@@ -308,23 +424,23 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
         </Fragment>)}</tbody>
       </table></div> : <EmptyState description={canSubmit ? 'Create a draft report to start tracking site activity.' : 'No reports are available in your assigned scope.'} icon="site" title="No site reports" />}
     </section>
-    {canViewConsumption && <MaterialConsumptionSection projects={projects} reports={reports} canManage={canManageConsumption} />}
-    {canViewObservations && <SiteObservationsSection projects={projects} reports={reports} canManage={canManageObservations} />}
+    {canViewConsumption && <MaterialConsumptionSection key={consumptionReport?.id ?? 'unfocused'} projects={projects} reports={reports} canManage={canManageConsumption} focusedReport={consumptionReport} />}
+    {canViewObservations && <SiteObservationsSection key={observationReport?.id ?? 'unfocused'} projects={projects} reports={reports} canManage={canManageObservations} focusedReport={observationReport} />}
   </div>
 }
 
-function MaterialConsumptionSection({ projects, reports, canManage }: { projects: ProjectOption[]; reports: SiteReport[]; canManage: boolean }) {
+function MaterialConsumptionSection({ projects, reports, canManage, focusedReport }: { projects: ProjectOption[]; reports: SiteReport[]; canManage: boolean; focusedReport: SiteReport | null }) {
   const [allocations, setAllocations] = useState<MaterialAllocation[]>([])
   const [consumptions, setConsumptions] = useState<MaterialConsumption[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
-  const [showForm, setShowForm] = useState(false)
+  const [showForm, setShowForm] = useState(Boolean(focusedReport && canManage))
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [projectId, setProjectId] = useState(projects[0]?.id ?? '')
+  const [projectId, setProjectId] = useState(focusedReport?.project ?? projects[0]?.id ?? '')
   const [allocationId, setAllocationId] = useState('')
-  const [consumptionDate, setConsumptionDate] = useState(today)
-  const [reportId, setReportId] = useState('')
+  const [consumptionDate, setConsumptionDate] = useState(focusedReport?.report_date ?? today())
+  const [reportId, setReportId] = useState(focusedReport?.id ?? '')
   const projectScope = projects.map((project) => project.id).join(',')
   const activeProjectId = projects.some((project) => project.id === projectId) ? projectId : projects[0]?.id ?? ''
 
@@ -354,7 +470,7 @@ function MaterialConsumptionSection({ projects, reports, canManage }: { projects
   }, [reload])
 
   const projectLabel = (id: string) => projects.find((project) => project.id === id)?.name ?? 'Project'
-  const availableAllocations = allocations.filter((allocation) => allocation.project === activeProjectId && Number(allocation.remaining_quantity) > 0)
+  const availableAllocations = allocations.filter((allocation) => allocation.project === activeProjectId && (!focusedReport?.site || allocation.site === focusedReport.site) && Number(allocation.remaining_quantity) > 0)
   const selectedAllocation = availableAllocations.find((allocation) => allocation.id === allocationId)
   const matchingDraftReports = reports.filter((report) => report.project === activeProjectId && report.status === 'draft' && report.report_date === consumptionDate)
 
@@ -388,7 +504,7 @@ function MaterialConsumptionSection({ projects, reports, canManage }: { projects
     }
   }
 
-  return <section className="panel projects-directory">
+  return <section className="panel projects-directory" id="material-consumption-workflow">
     <div className="panel-heading">
       <div><span className="eyebrow">FIELD MATERIALS</span><h2>Material consumption</h2></div>
       <div className="panel-heading-actions"><span className="record-count">{consumptions.length} records</span>{canManage && <button className="button-secondary" onClick={() => setShowForm((open) => !open)} type="button">{showForm ? 'Close form' : 'Record consumption'}</button>}</div>
@@ -417,17 +533,17 @@ const SEVERITY_LABELS: Record<string, string> = { low: 'Low', medium: 'Medium', 
 const CATEGORY_LABELS: Record<string, string> = { quality: 'Quality', safety: 'Safety', issue: 'Site issue' }
 const OBS_STATUS_LABELS: Record<string, string> = { open: 'Open', in_progress: 'In progress', resolved: 'Resolved' }
 
-function SiteObservationsSection({ projects, reports, canManage }: { projects: ProjectOption[]; reports: SiteReport[]; canManage: boolean }) {
+function SiteObservationsSection({ projects, reports, canManage, focusedReport }: { projects: ProjectOption[]; reports: SiteReport[]; canManage: boolean; focusedReport: SiteReport | null }) {
   const [observations, setObservations] = useState<SiteObservation[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [showForm, setShowForm] = useState(false)
+  const [showForm, setShowForm] = useState(Boolean(focusedReport && canManage))
   const [editingId, setEditingId] = useState('')
   const [categoryFilter, setCategoryFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
-  const [formReportId, setFormReportId] = useState('')
+  const [formReportId, setFormReportId] = useState(focusedReport?.id ?? '')
   const projectScope = projects.map((p) => p.id).join(',')
 
   const reload = useCallback(async (signal?: AbortSignal) => {
@@ -522,7 +638,7 @@ function SiteObservationsSection({ projects, reports, canManage }: { projects: P
 
   const linkedReport = (obsReportId: string) => reports.find((r) => r.id === obsReportId)
 
-  return <section className="panel projects-directory">
+  return <section className="panel projects-directory" id="site-observations-workflow">
     <div className="panel-heading">
       <div><span className="eyebrow">FIELD OBSERVATIONS</span><h2>Site observations</h2></div>
       <div className="panel-heading-actions">

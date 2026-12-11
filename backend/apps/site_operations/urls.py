@@ -2,6 +2,7 @@ from rest_framework.routers import DefaultRouter
 
 from .views import (
     AttendanceRecordViewSet,
+    EquipmentCustodyViewSet,
     EquipmentUsageViewSet,
     MaterialConsumptionViewSet,
     SiteReportActivityViewSet,
@@ -29,6 +30,11 @@ router.register(
     "equipment-usage",
     EquipmentUsageViewSet,
     basename="equipment-usage",
+)
+router.register(
+    "equipment-custody",
+    EquipmentCustodyViewSet,
+    basename="equipment-custody",
 )
 router.register(
     "material-consumption",

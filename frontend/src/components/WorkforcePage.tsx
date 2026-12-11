@@ -3,8 +3,9 @@ import { apiList, apiRequest, ApiError, unwrapList } from '../api'
 import { EmptyState } from './Feedback'
 
 type Project = { id: string; code: string; name: string }
+type ReportContext = { project: string; site: string | null; report: string; report_date: string }
 type Worker = { id: string; organization: string; employee_id: string; full_name: string; job_title: string; employment_type: string; status: string; is_active: boolean }
-type Deployment = { id: string; project: string; worker: string | null; assignee_display: string; role_title: string; shift: string; deployment_date: string }
+type Deployment = { id: string; project: string; site: string | null; report: string | null; worker: string | null; assignee_display: string; role_title: string; shift: string; deployment_date: string }
 type Attendance = { id: string; deployment: string; assignee_display: string; attendance_date: string; status: string; check_in: string | null; check_out: string | null; hours_worked: string }
 type Props = { organizationId: string; organizationName: string; projects: Project[]; canManage: boolean }
 
@@ -23,8 +24,16 @@ export function WorkforcePage({ organizationId, organizationName, projects, canM
   const [workers, setWorkers] = useState<Worker[]>([])
   const [deployments, setDeployments] = useState<Deployment[]>([])
   const [attendance, setAttendance] = useState<Attendance[]>([])
-  const [tab, setTab] = useState<'workers' | 'deployments' | 'attendance'>('workers')
-  const [showForm, setShowForm] = useState(false)
+  const [reportContext] = useState<ReportContext | null>(() => {
+    try {
+      const saved = sessionStorage.getItem('site-workflow-context')
+      if (!saved) return null
+      sessionStorage.removeItem('site-workflow-context')
+      return JSON.parse(saved) as ReportContext
+    } catch { return null }
+  })
+  const [tab, setTab] = useState<'workers' | 'deployments' | 'attendance'>(reportContext ? 'deployments' : 'workers')
+  const [showForm, setShowForm] = useState(Boolean(reportContext && canManage))
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -58,12 +67,13 @@ export function WorkforcePage({ organizationId, organizationName, projects, canM
     event.preventDefault(); setSaving(true); setError(''); setNotice('')
     const values = Object.fromEntries(new FormData(event.currentTarget).entries())
     const payload = tab === 'workers' ? { ...values, organization: organizationId }
-      : tab === 'deployments' ? { ...values, user: null, report: null, worker: values.worker }
-        : { ...values, report: null, hours_worked: values.hours_worked || undefined }
+      : tab === 'deployments' ? { ...values, user: null, report: values.report || null, site: values.site || null, worker: values.worker }
+        : { ...values, report: values.report || null, hours_worked: values.hours_worked || undefined }
     const path = tab === 'workers' ? '/api/workforce/workers/' : tab === 'deployments' ? '/api/workforce/deployments/' : '/api/workforce/attendance/'
     try {
       await apiRequest(path, { method: 'POST', body: JSON.stringify(payload) })
       setShowForm(false); setNotice(tab === 'workers' ? 'Worker added.' : tab === 'deployments' ? 'Worker deployed.' : 'Attendance recorded.')
+      if (tab === 'deployments' && reportContext) setTab('attendance')
       await reload()
     } catch (cause) { setError(errorMessage(cause)) }
     finally { setSaving(false) }
@@ -82,14 +92,16 @@ export function WorkforcePage({ organizationId, organizationName, projects, canM
           <label>Employment type<select name="employment_type" defaultValue="casual"><option value="permanent">Permanent</option><option value="contract">Contract</option><option value="casual">Casual</option><option value="subcontract">Subcontract</option></select></label><label>Phone<input name="phone" /></label><label>Email<input name="email" type="email" /></label>
         </>}
         {tab === 'deployments' && <>
-          <label>Project<select name="project" required defaultValue=""><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+          <label>Project<select name="project" required defaultValue={reportContext?.project ?? ''}><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+          {reportContext && <><input name="report" type="hidden" value={reportContext.report} /><input name="site" type="hidden" value={reportContext.site ?? ''} /></>}
           <label>Worker<select name="worker" required defaultValue=""><option value="">Select worker</option>{workers.filter((worker) => worker.is_active).map((worker) => <option key={worker.id} value={worker.id}>{worker.full_name}{worker.employee_id ? ` · ${worker.employee_id}` : ''}</option>)}</select></label>
-          <label>Role / trade<input name="role_title" placeholder="e.g. Mason" /></label><label>Shift<input name="shift" placeholder="e.g. Day" /></label><label>Deployment date<input name="deployment_date" required type="date" defaultValue={localDate()} /></label><label className="api-form-wide">Notes<textarea name="notes" rows={2} /></label>
+          <label>Role / trade<input name="role_title" placeholder="e.g. Mason" /></label><label>Shift<input name="shift" placeholder="e.g. Day" /></label><label>Deployment date<input name="deployment_date" required type="date" defaultValue={reportContext?.report_date ?? localDate()} /></label><label className="api-form-wide">Notes<textarea name="notes" rows={2} /></label>
         </>}
         {tab === 'attendance' && <>
-          <label>Deployment<select name="deployment" required defaultValue=""><option value="">Select deployment</option>{deployments.map((item) => <option key={item.id} value={item.id}>{item.assignee_display} · {item.deployment_date} · {projectName(item.project)}</option>)}</select></label>
+          {reportContext && <input name="report" type="hidden" value={reportContext.report} />}
+          <label>Deployment<select name="deployment" required defaultValue=""><option value="">Select deployment</option>{deployments.filter((item) => !reportContext || item.report === reportContext.report).map((item) => <option key={item.id} value={item.id}>{item.assignee_display} · {item.deployment_date} · {projectName(item.project)}</option>)}</select></label>
           <label>Status<select name="status" defaultValue="present"><option value="present">Present</option><option value="absent">Absent</option><option value="late">Late</option><option value="half_day">Half day</option><option value="excused">Excused</option></select></label>
-          <label>Attendance date<input name="attendance_date" required type="date" defaultValue={localDate()} /></label><label>Check in<input name="check_in" type="time" /></label><label>Check out<input name="check_out" type="time" /></label><label>Hours worked<input name="hours_worked" min="0" step="0.25" type="number" /></label><label className="api-form-wide">Notes<textarea name="notes" rows={2} /></label>
+          <label>Attendance date<input name="attendance_date" required type="date" defaultValue={reportContext?.report_date ?? localDate()} /></label><label>Check in<input name="check_in" type="time" /></label><label>Check out<input name="check_out" type="time" /></label><label>Hours worked<input name="hours_worked" min="0" step="0.25" type="number" /></label><label className="api-form-wide">Notes<textarea name="notes" rows={2} /></label>
         </>}
       </div><div className="api-form-actions"><button className="button-secondary" onClick={() => setShowForm(false)} type="button">Cancel</button><button className="button-primary" disabled={saving} type="submit">{saving ? 'Saving…' : 'Save record'}</button></div>
     </form>}

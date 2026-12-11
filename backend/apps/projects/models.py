@@ -228,6 +228,48 @@ class Project(models.Model):
         return f"{self.organization}: {self.name}"
 
 
+class Site(models.Model):
+    """A physical construction site or work area within one project."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Active"
+        INACTIVE = "inactive", "Inactive"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name="sites",
+    )
+    name = models.CharField(max_length=200)
+    code = models.SlugField(max_length=50)
+    description = models.TextField(blank=True)
+    location = models.CharField(max_length=255, blank=True)
+    status = models.CharField(
+        max_length=20,
+        choices=Status.choices,
+        default=Status.ACTIVE,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ("project__name", "name")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("project", "code"),
+                name="unique_site_code_per_project",
+            ),
+            models.UniqueConstraint(
+                fields=("project", "name"),
+                name="unique_site_name_per_project",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.project}: {self.name}"
+
+
 class WorkPackage(models.Model):
     class Status(models.TextChoices):
         PLANNED = "planned", "Planned"

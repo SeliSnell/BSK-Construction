@@ -107,13 +107,14 @@ class PurchaseRequestViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         queryset = PurchaseRequest.objects.select_related(
-            "material_request__project__organization",
+            "material_request__project__organization", "material_request__site",
             "material_request__requested_by",
             "created_by",
             "reviewed_by",
         ).prefetch_related("items__material")
         filters = (
             ("project", "material_request__project_id"),
+            ("site", "material_request__site_id"),
             ("material_request", "material_request_id"),
             ("status", "status"),
         )
@@ -354,11 +355,13 @@ class PurchaseOrderViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = PurchaseOrder.objects.select_related(
             "purchase_request__material_request__project__organization",
+            "purchase_request__material_request__site",
             "supplier",
             "created_by",
         ).prefetch_related("items__purchase_request_line", "items__material")
         filters = (
             ("project", "purchase_request__material_request__project_id"),
+            ("site", "purchase_request__material_request__site_id"),
             ("purchase_request", "purchase_request_id"),
             ("supplier", "supplier_id"),
             ("status", "status"),

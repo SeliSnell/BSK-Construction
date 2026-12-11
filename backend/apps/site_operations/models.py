@@ -7,7 +7,7 @@ from django.db.models.signals import post_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
-from apps.projects.models import Project, ProjectContractor, Task, WorkPackage
+from apps.projects.models import Project, ProjectContractor, Site, Task, WorkPackage
 
 
 class SiteReport(models.Model):
@@ -28,6 +28,13 @@ class SiteReport(models.Model):
         Project,
         on_delete=models.CASCADE,
         related_name="site_reports",
+    )
+    site = models.ForeignKey(
+        Site,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="reports",
     )
     report_type = models.CharField(
         max_length=20,
@@ -72,7 +79,13 @@ class SiteReport(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=("project", "report_type", "report_date"),
-                name="unique_site_report_per_project_type_date",
+                condition=models.Q(site__isnull=True),
+                name="unique_unscoped_site_report_per_project_date",
+            ),
+            models.UniqueConstraint(
+                fields=("project", "site", "report_type", "report_date"),
+                condition=models.Q(site__isnull=False),
+                name="unique_site_report_per_site_type_date",
             ),
             models.CheckConstraint(
                 condition=(
@@ -143,6 +156,13 @@ class WorkforceDeployment(models.Model):
         on_delete=models.CASCADE,
         related_name="workforce_deployments",
     )
+    site = models.ForeignKey(
+        "projects.Site",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="workforce_deployments",
+    )
     report = models.ForeignKey(
         SiteReport,
         on_delete=models.SET_NULL,
@@ -198,13 +218,23 @@ class WorkforceDeployment(models.Model):
         constraints = [
             models.UniqueConstraint(
                 fields=("project", "user", "deployment_date"),
-                condition=models.Q(user__isnull=False),
-                name="unique_workforce_deployment",
+                condition=models.Q(user__isnull=False, site__isnull=True),
+                name="unique_unscoped_workforce_deployment",
             ),
             models.UniqueConstraint(
                 fields=("project", "worker", "deployment_date"),
-                condition=models.Q(worker__isnull=False),
-                name="unique_worker_deployment_per_project_date",
+                condition=models.Q(worker__isnull=False, site__isnull=True),
+                name="unique_unscoped_worker_deployment_per_project_date",
+            ),
+            models.UniqueConstraint(
+                fields=("project", "site", "user", "deployment_date"),
+                condition=models.Q(user__isnull=False, site__isnull=False),
+                name="unique_site_workforce_deployment",
+            ),
+            models.UniqueConstraint(
+                fields=("project", "site", "worker", "deployment_date"),
+                condition=models.Q(worker__isnull=False, site__isnull=False),
+                name="unique_site_worker_deployment_per_project_date",
             ),
             models.CheckConstraint(
                 condition=~models.Q(
@@ -353,11 +383,112 @@ class EquipmentUsage(models.Model):
         return f"{self.project}: {self.equipment_name} {self.usage_date}"
 
 
+class EquipmentCustody(models.Model):
+    """One issue-to-return custody event for a piece of project equipment."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    project = models.ForeignKey(
+        Project,
+        on_delete=models.CASCADE,
+        related_name="equipment_custody_records",
+    )
+    site = models.ForeignKey(
+        Site,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="equipment_custody_records",
+    )
+    equipment_name = models.CharField(max_length=150)
+    equipment_identifier = models.CharField(max_length=100, blank=True)
+    issued_to_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="equipment_custody_issues",
+    )
+    issued_to_worker = models.ForeignKey(
+        "workforce.Worker",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="equipment_custody_issues",
+    )
+    issued_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="equipment_custody_issued",
+    )
+    issued_at = models.DateTimeField(auto_now_add=True)
+    condition_out = models.TextField(blank=True)
+    issue_notes = models.TextField(blank=True)
+    returned_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="equipment_custody_returns",
+    )
+    returned_at = models.DateTimeField(null=True, blank=True)
+    condition_in = models.TextField(blank=True)
+    return_notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ("-issued_at", "equipment_name")
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(issued_to_user__isnull=False, issued_to_worker__isnull=True)
+                    | models.Q(issued_to_user__isnull=True, issued_to_worker__isnull=False)
+                ),
+                name="equipment_custody_exactly_one_recipient",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(returned_at__isnull=True, returned_by__isnull=True)
+                    | models.Q(returned_at__isnull=False, returned_by__isnull=False)
+                ),
+                name="equipment_custody_return_actor_timestamp_together",
+            ),
+            models.UniqueConstraint(
+                fields=("project", "equipment_identifier"),
+                condition=(
+                    models.Q(equipment_identifier__gt="", returned_at__isnull=True)
+                ),
+                name="unique_open_equipment_custody_identifier_per_project",
+            ),
+        ]
+
+    @property
+    def custodian_display(self):
+        if self.issued_to_worker_id:
+            return str(self.issued_to_worker)
+        if self.issued_to_user_id:
+            return self.issued_to_user.get_full_name() or self.issued_to_user.get_username()
+        return ""
+
+    @property
+    def is_returned(self):
+        return self.returned_at is not None
+
+    def __str__(self):
+        status = "returned" if self.is_returned else "issued"
+        return f"{self.equipment_name} to {self.custodian_display} ({status})"
+
+
 class MaterialConsumption(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     project = models.ForeignKey(
         Project,
         on_delete=models.CASCADE,
+        related_name="material_consumption_records",
+    )
+    site = models.ForeignKey(
+        "projects.Site",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
         related_name="material_consumption_records",
     )
     report = models.ForeignKey(

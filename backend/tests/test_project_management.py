@@ -16,10 +16,12 @@ from apps.projects.models import (
     ProjectTeamMember,
     Project,
     ProjectCategory,
+    Site,
     Task,
     TaskDependency,
     WorkPackage,
 )
+from apps.site_operations.models import SiteReport
 
 
 class ProjectManagementAPITests(TestCase):
@@ -249,6 +251,122 @@ class ProjectManagementAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+    def _create_site_project(self, name, code):
+        return Project.objects.create(
+            organization=self.organization,
+            development_phase=self.phase,
+            category=self.category,
+            name=name,
+            code=code,
+        )
+
+    def test_site_create_list_and_audit_are_project_scoped(self):
+        project = self._create_site_project("Site API Project", "site-api-project")
+        response = self.client.post(
+            "/api/projects/sites/",
+            {
+                "project": str(project.pk),
+                "name": "North Work Area",
+                "code": "north-work-area",
+                "location": "North section",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 201)
+        site = Site.objects.get(project=project, code="north-work-area")
+        self.assertEqual(response.data["data"]["project"], project.pk)
+        event = AuditLog.objects.get(entity_type="projects.site", entity_id=str(site.pk))
+        self.assertEqual(event.project_id, project.pk)
+
+        list_response = self.client.get(
+            "/api/projects/sites/",
+            {"project": str(project.pk)},
+        )
+        self.assertEqual(list_response.status_code, 200)
+        self.assertEqual(
+            [row["id"] for row in list_response.data["data"]["results"]],
+            [str(site.pk)],
+        )
+
+    def test_project_scoped_site_user_cannot_list_or_retrieve_other_project_site(self):
+        visible_project = self._create_site_project("Visible Site Project", "visible-site-project")
+        hidden_project = self._create_site_project("Hidden Site Project", "hidden-site-project")
+        visible_site = Site.objects.create(
+            project=visible_project,
+            name="Visible Site",
+            code="visible-site",
+        )
+        hidden_site = Site.objects.create(
+            project=hidden_project,
+            name="Hidden Site",
+            code="hidden-site",
+        )
+        scoped_user = get_user_model().objects.create_user(
+            username="site-scoped-viewer",
+            password="Strong-Password-2026!",
+        )
+        RoleAssignment.objects.create(
+            user=scoped_user,
+            role=self.role,
+            organization=self.organization,
+            project_id=visible_project.pk,
+        )
+        self.client.force_authenticate(scoped_user)
+
+        list_response = self.client.get("/api/projects/sites/")
+        self.assertEqual(list_response.status_code, 200)
+        listed_ids = {row["id"] for row in list_response.data["data"]["results"]}
+        self.assertEqual(listed_ids, {str(visible_site.pk)})
+        hidden_response = self.client.get(f"/api/projects/sites/{hidden_site.pk}/")
+        self.assertEqual(hidden_response.status_code, 403)
+
+    def test_site_cannot_be_moved_between_projects(self):
+        project = self._create_site_project("Original Site Project", "original-site-project")
+        other_project = self._create_site_project("Other Site Project", "other-site-project")
+        site = Site.objects.create(
+            project=project,
+            name="Fixed Project Site",
+            code="fixed-project-site",
+        )
+
+        response = self.client.patch(
+            f"/api/projects/sites/{site.pk}/",
+            {"project": str(other_project.pk)},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("project", response.data["errors"])
+        site.refresh_from_db()
+        self.assertEqual(site.project_id, project.pk)
+
+    def test_project_supports_multiple_sites_without_changing_legacy_report(self):
+        project = self._create_site_project("Multi Site Project", "multi-site-project")
+        report = SiteReport.objects.create(
+            project=project,
+            report_date="2027-02-10",
+            submitted_by=self.user,
+            work_summary="Legacy project-level report.",
+        )
+
+        first = Site.objects.create(
+            project=project,
+            name="East Work Area",
+            code="east-work-area",
+        )
+        second = Site.objects.create(
+            project=project,
+            name="West Work Area",
+            code="west-work-area",
+        )
+
+        self.assertEqual(project.sites.count(), 2)
+        report.refresh_from_db()
+        self.assertEqual(report.project_id, project.pk)
+        self.assertEqual(report.work_summary, "Legacy project-level report.")
+        self.assertEqual({first.project_id, second.project_id}, {project.pk})
 
     def test_project_scoped_user_cannot_access_another_project(self):
         project = Project.objects.create(

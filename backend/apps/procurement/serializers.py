@@ -4,7 +4,7 @@ from rest_framework import serializers
 from apps.organizations.models import Organization
 
 from apps.inventory.models import Material
-from apps.projects.models import Project, Task, WorkPackage
+from apps.projects.models import Project, Site, Task, WorkPackage
 
 from .models import (
     MaterialRequest,
@@ -66,6 +66,9 @@ class MaterialRequestLineSerializer(serializers.ModelSerializer):
 
 class MaterialRequestSerializer(serializers.ModelSerializer):
     project = serializers.PrimaryKeyRelatedField(queryset=Project.objects.filter(is_active=True))
+    site = serializers.PrimaryKeyRelatedField(
+        queryset=Site.objects.all(), allow_null=True, required=False
+    )
     work_package = serializers.PrimaryKeyRelatedField(
         queryset=WorkPackage.objects.filter(is_active=True),
         allow_null=True,
@@ -85,6 +88,7 @@ class MaterialRequestSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "project",
+            "site",
             "work_package",
             "task",
             "requested_by",
@@ -114,6 +118,7 @@ class MaterialRequestSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         project = attrs.get("project", getattr(self.instance, "project", None))
+        site = attrs.get("site", getattr(self.instance, "site", None))
         work_package = attrs.get(
             "work_package", getattr(self.instance, "work_package", None)
         )
@@ -129,6 +134,17 @@ class MaterialRequestSerializer(serializers.ModelSerializer):
             )
         if self.instance is not None and project != self.instance.project:
             raise serializers.ValidationError({"project": "Request project cannot be changed."})
+        if site is not None:
+            if site.project_id != getattr(project, "pk", None):
+                raise serializers.ValidationError(
+                    {"site": "Site must belong to the request project."}
+                )
+            if (self.instance is None or self.instance.site_id != site.pk) and (
+                site.status != Site.Status.ACTIVE
+            ):
+                raise serializers.ValidationError(
+                    {"site": "Only active Sites can be assigned to new material requests."}
+                )
         if work_package is not None and work_package.project_id != getattr(project, "pk", None):
             raise serializers.ValidationError(
                 {"work_package": "Work package must belong to the request project."}
@@ -195,13 +211,16 @@ class PurchaseRequestSerializer(serializers.ModelSerializer):
         queryset=MaterialRequest.objects.select_related("project__organization")
     )
     items = PurchaseRequestLineSerializer(many=True, read_only=True)
+    site = serializers.PrimaryKeyRelatedField(
+        source="material_request.site", read_only=True
+    )
     created_by = serializers.PrimaryKeyRelatedField(read_only=True)
     reviewed_by = serializers.PrimaryKeyRelatedField(read_only=True)
 
     class Meta:
         model = PurchaseRequest
         fields = (
-            "id", "material_request", "created_by", "status", "notes", "items",
+            "id", "material_request", "site", "created_by", "status", "notes", "items",
             "submitted_at", "reviewed_by", "reviewed_at", "reviewer_comment",
             "created_at", "updated_at",
         )
@@ -295,13 +314,16 @@ class PurchaseOrderSerializer(serializers.ModelSerializer):
         )
     )
     supplier = serializers.PrimaryKeyRelatedField(queryset=Supplier.objects.all())
+    site = serializers.PrimaryKeyRelatedField(
+        source="purchase_request.material_request.site", read_only=True
+    )
     created_by = serializers.PrimaryKeyRelatedField(read_only=True)
     items = PurchaseOrderLineSerializer(many=True)
 
     class Meta:
         model = PurchaseOrder
         fields = (
-            "id", "purchase_request", "supplier", "order_number", "order_date",
+            "id", "purchase_request", "site", "supplier", "order_number", "order_date",
             "expected_delivery_date", "status", "notes", "created_by", "issued_at",
             "items", "created_at", "updated_at",
         )

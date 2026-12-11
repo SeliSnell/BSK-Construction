@@ -2036,6 +2036,32 @@ button:disabled {
   line-height: 1.5;
 }
 
+.field-workflow-steps {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 9px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+
+.field-workflow-steps li {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 11px;
+  border: 1px solid var(--line-soft);
+  border-radius: 7px;
+  background: var(--panel-bg);
+}
+
+.field-workflow-steps strong { font-size: 12px; }
+.field-workflow-steps span { color: var(--text-muted); font-size: 11px; overflow-wrap: anywhere; }
+.report-activity-section { margin: 16px 0; }
+.report-activity-section h4 { margin: 4px 0 0; }
+
 .site-preview-notice strong {
   flex: 0 0 auto;
   color: #e4b464;
@@ -2891,6 +2917,16 @@ button:disabled {
 
   .attachment-panel {
     padding: 13px;
+  }
+
+  .field-workflow-steps {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field-workflow-steps li {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
   }
 
   .attachment-upload-form {

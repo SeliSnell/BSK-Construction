@@ -15,9 +15,9 @@ class MaterialAdmin(AuditTrackedModelAdmin):
 
 @admin.register(StockLocation)
 class StockLocationAdmin(AuditTrackedModelAdmin):
-    list_display = ("name", "code", "organization", "project", "location_type", "is_active")
-    list_filter = ("organization", "location_type", "is_active")
-    search_fields = ("name", "code", "address")
+    list_display = ("name", "code", "organization", "project", "site", "location_type", "is_active")
+    list_filter = ("organization", "project", "site", "location_type", "is_active")
+    search_fields = ("name", "code", "address", "site__name", "site__code")
     readonly_fields = ("id", "created_at", "updated_at")
 
 
@@ -31,9 +31,9 @@ class StockBalanceAdmin(admin.ModelAdmin):
 
 @admin.register(MaterialAllocation)
 class MaterialAllocationAdmin(admin.ModelAdmin):
-    list_display = ("project", "material", "source_location", "destination_location", "allocated_quantity", "remaining_quantity", "created_at")
-    list_filter = ("project__organization", "project", "created_at")
-    search_fields = ("project__name", "material__name", "material__code", "notes")
+    list_display = ("project", "site", "material", "source_location", "destination_location", "allocated_quantity", "remaining_quantity", "created_at")
+    list_filter = ("project__organization", "project", "site", "created_at")
+    search_fields = ("project__name", "site__name", "site__code", "material__name", "material__code", "notes")
     readonly_fields = tuple(field.name for field in MaterialAllocation._meta.fields)
 
     def has_add_permission(self, request):

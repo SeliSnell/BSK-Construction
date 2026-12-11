@@ -62,6 +62,13 @@ class MaterialRequest(models.Model):
         on_delete=models.PROTECT,
         related_name="material_requests",
     )
+    site = models.ForeignKey(
+        "projects.Site",
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="material_requests",
+    )
     work_package = models.ForeignKey(
         WorkPackage,
         on_delete=models.SET_NULL,
@@ -388,6 +395,16 @@ class Delivery(models.Model):
     @property
     def project_id(self):
         return self.purchase_order.project_id
+
+    @property
+    def site(self):
+        return self.purchase_order.purchase_request.material_request.site
+
+    @property
+    def receiving_site(self):
+        if self.stock_location_id is None:
+            return None
+        return self.stock_location.site
 
     def __str__(self):
         return self.delivery_note_number or f"Delivery for {self.purchase_order}"

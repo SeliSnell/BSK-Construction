@@ -13,11 +13,13 @@ from apps.projects.models import (
     DevelopmentPhase,
     Project,
     ProjectCategory,
+    Site,
     Task,
     WorkPackage,
 )
 from apps.site_operations.models import (
     AttendanceRecord,
+    EquipmentCustody,
     EquipmentUsage,
     MaterialConsumption,
     SiteObservation,
@@ -26,6 +28,7 @@ from apps.site_operations.models import (
     SiteReportActivity,
     WorkforceDeployment,
 )
+from apps.workforce.models import Worker
 
 
 class SiteReportAPITests(TestCase):
@@ -146,6 +149,303 @@ class SiteReportAPITests(TestCase):
         activity = SiteReportActivity.objects.get(report=report)
         self.assertEqual(activity.task, task)
 
+    def test_report_exposes_references_to_linked_field_records(self):
+        report = SiteReport.objects.create(
+            project=self.project,
+            report_type=SiteReport.ReportType.DAILY,
+            report_date="2027-01-17",
+            submitted_by=self.user,
+        )
+        activity = SiteReportActivity.objects.create(
+            report=report,
+            description="Foundation work",
+        )
+        deployment = WorkforceDeployment.objects.create(
+            project=self.project,
+            report=report,
+            user=self.user,
+            deployment_date=report.report_date,
+        )
+        attendance = AttendanceRecord.objects.create(
+            deployment=deployment,
+            report=report,
+            attendance_date=report.report_date,
+            recorded_by=self.user,
+        )
+        equipment_usage = EquipmentUsage.objects.create(
+            project=self.project,
+            report=report,
+            equipment_name="Concrete mixer",
+            usage_date=report.report_date,
+            hours_used="2.00",
+            recorded_by=self.user,
+        )
+        consumption = MaterialConsumption.objects.create(
+            project=self.project,
+            report=report,
+            material_name="Cement",
+            consumption_date=report.report_date,
+            quantity="4.000",
+            unit="bags",
+            recorded_by=self.user,
+        )
+        observation = SiteObservation.objects.create(
+            report=report,
+            category=SiteObservation.Category.SAFETY,
+            title="Clear access route",
+            description="Keep the access route clear.",
+            reported_by=self.user,
+        )
+
+        response = self.client.get(f"/api/site/reports/{report.pk}/")
+
+        self.assertEqual(response.status_code, 200)
+        records = response.data["field_records"]
+        expected = {
+            "work_activities": (activity, "activities"),
+            "workforce_deployments": (deployment, "workforce-deployments"),
+            "attendance": (attendance, "attendance"),
+            "equipment_usage": (equipment_usage, "equipment-usage"),
+            "material_consumption": (consumption, "material-consumption"),
+            "observations": (observation, "observations"),
+        }
+        for category, (record, endpoint) in expected.items():
+            with self.subTest(category=category):
+                self.assertEqual(records[category]["count"], 1)
+                self.assertEqual(
+                    records[category]["records"],
+                    [{
+                        "id": str(record.pk),
+                        "url": f"/api/site/{endpoint}/{record.pk}/",
+                    }],
+                )
+
+    def test_same_day_report_key_is_still_project_scoped_pending_site_link(self):
+        first = self.client.post(
+            "/api/site/reports/",
+            {
+                "project": str(self.project.pk),
+                "report_type": SiteReport.ReportType.DAILY,
+                "report_date": "2027-01-16",
+                "work_summary": "First work area report.",
+            },
+            format="json",
+        )
+        second = self.client.post(
+            "/api/site/reports/",
+            {
+                "project": str(self.project.pk),
+                "report_type": SiteReport.ReportType.DAILY,
+                "report_date": "2027-01-16",
+                "work_summary": "Second work area report.",
+            },
+            format="json",
+        )
+
+        self.assertEqual(first.status_code, 201, first.data)
+        self.assertEqual(second.status_code, 400)
+        self.assertEqual(
+            SiteReport.objects.filter(
+                project=self.project,
+                report_type=SiteReport.ReportType.DAILY,
+                report_date="2027-01-16",
+            ).count(),
+            1,
+        )
+
+    def test_site_scoped_reports_allow_one_report_per_site_and_filter_children(self):
+        east_site = Site.objects.create(
+            project=self.project,
+            name="East Section",
+            code="east-section",
+        )
+        west_site = Site.objects.create(
+            project=self.project,
+            name="West Section",
+            code="west-section",
+        )
+        east_response = self.client.post(
+            "/api/site/reports/",
+            {
+                "project": str(self.project.pk),
+                "site": str(east_site.pk),
+                "report_type": SiteReport.ReportType.DAILY,
+                "report_date": "2027-01-17",
+                "work_summary": "East section work.",
+            },
+            format="json",
+        )
+        west_response = self.client.post(
+            "/api/site/reports/",
+            {
+                "project": str(self.project.pk),
+                "site": str(west_site.pk),
+                "report_type": SiteReport.ReportType.DAILY,
+                "report_date": "2027-01-17",
+                "work_summary": "West section work.",
+            },
+            format="json",
+        )
+        duplicate_response = self.client.post(
+            "/api/site/reports/",
+            {
+                "project": str(self.project.pk),
+                "site": str(east_site.pk),
+                "report_type": SiteReport.ReportType.DAILY,
+                "report_date": "2027-01-17",
+                "work_summary": "Duplicate east report.",
+            },
+            format="json",
+        )
+
+        self.assertEqual(east_response.status_code, 201)
+        self.assertEqual(west_response.status_code, 201)
+        self.assertEqual(duplicate_response.status_code, 400)
+        east_report = SiteReport.objects.get(site=east_site)
+        west_report = SiteReport.objects.get(site=west_site)
+        self.assertEqual(east_response.data["data"]["site"], east_site.pk)
+        report_list_response = self.client.get(
+            "/api/site/reports/",
+            {"site": str(east_site.pk)},
+        )
+        self.assertEqual(report_list_response.status_code, 200)
+        self.assertEqual(
+            {row["id"] for row in report_list_response.data["data"]["results"]},
+            {str(east_report.pk)},
+        )
+
+        east_activity = SiteReportActivity.objects.create(
+            report=east_report,
+            description="East work item",
+            sequence=1,
+        )
+        west_activity = SiteReportActivity.objects.create(
+            report=west_report,
+            description="West work item",
+            sequence=1,
+        )
+        activity_response = self.client.get(
+            "/api/site/activities/",
+            {"site": str(east_site.pk)},
+        )
+        self.assertEqual(activity_response.status_code, 200)
+        self.assertEqual(
+            {row["id"] for row in activity_response.data["data"]["results"]},
+            {str(east_activity.pk)},
+        )
+        self.assertNotEqual(east_activity.report_id, west_activity.report_id)
+
+        east_attachment = SiteReportAttachment.objects.create(
+            report=east_report,
+            kind=SiteReportAttachment.Kind.PHOTO,
+            file_name="east-proof.jpg",
+            file_extension=".jpg",
+            file_size=10,
+            storage_name="test/east-proof.jpg",
+            uploaded_by=self.user,
+        )
+        SiteReportAttachment.objects.create(
+            report=west_report,
+            kind=SiteReportAttachment.Kind.PHOTO,
+            file_name="west-proof.jpg",
+            file_extension=".jpg",
+            file_size=10,
+            storage_name="test/west-proof.jpg",
+            uploaded_by=self.user,
+        )
+        attachment_response = self.client.get(
+            "/api/site/attachments/",
+            {"site": str(east_site.pk)},
+        )
+        self.assertEqual(attachment_response.status_code, 200)
+        self.assertEqual(
+            {row["id"] for row in attachment_response.data["data"]["results"]},
+            {str(east_attachment.pk)},
+        )
+
+        observation = SiteObservation.objects.create(
+            report=east_report,
+            category=SiteObservation.Category.QUALITY,
+            title="East quality check",
+            description="Observed at east work area.",
+            reported_by=self.user,
+        )
+        observation_response = self.client.get(
+            "/api/site/observations/",
+            {"site": str(east_site.pk)},
+        )
+        self.assertEqual(observation_response.status_code, 200)
+        self.assertEqual(
+            {row["id"] for row in observation_response.data["data"]["results"]},
+            {str(observation.pk)},
+        )
+
+    def test_report_rejects_site_from_another_project(self):
+        other_development = Development.objects.create(
+            organization=self.other_organization,
+            name="Other Development",
+            code="other-development",
+        )
+        other_phase = DevelopmentPhase.objects.create(
+            development=other_development,
+            name="Other Phase",
+            code="other-phase",
+            sequence=1,
+        )
+        other_category = ProjectCategory.objects.create(
+            organization=self.other_organization,
+            name="Other Category",
+            code="other-category",
+        )
+        other_project = Project.objects.create(
+            organization=self.other_organization,
+            development_phase=other_phase,
+            category=other_category,
+            name="Other Project",
+            code="other-project",
+        )
+        foreign_site = Site.objects.create(
+            project=other_project,
+            name="Foreign Site",
+            code="foreign-site",
+        )
+
+        response = self.client.post(
+            "/api/site/reports/",
+            {
+                "project": str(self.project.pk),
+                "site": str(foreign_site.pk),
+                "report_type": SiteReport.ReportType.DAILY,
+                "report_date": "2027-01-18",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("site", response.data["errors"])
+
+    def test_report_cannot_be_assigned_to_inactive_site(self):
+        inactive_site = Site.objects.create(
+            project=self.project,
+            name="Closed Work Area",
+            code="closed-work-area",
+            status=Site.Status.INACTIVE,
+        )
+
+        response = self.client.post(
+            "/api/site/reports/",
+            {
+                "project": str(self.project.pk),
+                "site": str(inactive_site.pk),
+                "report_type": SiteReport.ReportType.DAILY,
+                "report_date": "2027-01-19",
+            },
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("site", response.data["errors"])
+
     def test_periodic_report_requires_period_dates(self):
         response = self.client.post(
             "/api/site/reports/",
@@ -239,6 +539,8 @@ class SiteReportAPITests(TestCase):
             entity_id=str(report.pk),
         ).latest("created_at")
         self.assertEqual(event.action, AuditAction.STATUS_CHANGE)
+        self.assertEqual(event.actor, reviewer)
+        self.assertEqual(event.metadata["changed_fields"], ["reviewed_at", "reviewed_by", "status"])
 
     def test_returned_report_can_be_corrected_and_resubmitted(self):
         report = SiteReport.objects.create(
@@ -416,6 +718,7 @@ class SiteReportAPITests(TestCase):
             entity_id=str(deployment.pk),
         )
         self.assertEqual(event.action, AuditAction.CREATE)
+        self.assertEqual(event.actor, self.user)
         self.assertEqual(event.project_id, self.project.pk)
 
         attendance_response = self.client.post(
@@ -435,6 +738,142 @@ class SiteReportAPITests(TestCase):
         self.assertEqual(attendance_response.status_code, 201)
         attendance = AttendanceRecord.objects.get(deployment=deployment)
         self.assertEqual(attendance.recorded_by, self.user)
+
+    def test_site_scoped_worker_deployment_and_attendance(self):
+        east_site = Site.objects.create(
+            project=self.project,
+            name="East Workforce Site",
+            code="east-workforce",
+        )
+        west_site = Site.objects.create(
+            project=self.project,
+            name="West Workforce Site",
+            code="west-workforce",
+        )
+        worker = Worker.objects.create(
+            organization=self.organization,
+            first_name="No Account",
+            last_name="Worker",
+            status=Worker.Status.ACTIVE,
+        )
+        report = SiteReport.objects.create(
+            project=self.project,
+            site=east_site,
+            report_type=SiteReport.ReportType.DAILY,
+            report_date="2027-04-08",
+            submitted_by=self.user,
+        )
+
+        deployment_response = self.client.post(
+            "/api/site/workforce-deployments/",
+            {
+                "project": str(self.project.pk),
+                "site": str(east_site.pk),
+                "report": str(report.pk),
+                "worker": str(worker.pk),
+                "role_title": "Mason / Acting Safety Lead",
+                "deployment_date": "2027-04-08",
+            },
+            format="json",
+        )
+        self.assertEqual(deployment_response.status_code, 201)
+        deployment_id = deployment_response.data["data"]["id"]
+        self.assertIsNone(deployment_response.data["data"]["user"])
+        self.assertEqual(deployment_response.data["data"]["worker"], worker.pk)
+        self.assertEqual(deployment_response.data["data"]["site"], east_site.pk)
+
+        attendance_response = self.client.post(
+            "/api/site/attendance/",
+            {
+                "deployment": deployment_id,
+                "report": str(report.pk),
+                "status": AttendanceRecord.Status.PRESENT,
+            },
+            format="json",
+        )
+        self.assertEqual(attendance_response.status_code, 201)
+        self.assertEqual(attendance_response.data["data"]["site"], east_site.pk)
+
+        wrong_site_report = SiteReport.objects.create(
+            project=self.project,
+            site=west_site,
+            report_type=SiteReport.ReportType.DAILY,
+            report_date="2027-04-08",
+            submitted_by=self.user,
+        )
+        mismatched_attendance = self.client.post(
+            "/api/site/attendance/",
+            {
+                "deployment": deployment_id,
+                "report": str(wrong_site_report.pk),
+                "status": AttendanceRecord.Status.PRESENT,
+            },
+            format="json",
+        )
+        self.assertEqual(mismatched_attendance.status_code, 400)
+        self.assertIn("report", mismatched_attendance.data["errors"])
+
+        east_deployments = self.client.get(
+            "/api/site/workforce-deployments/",
+            {"site": str(east_site.pk), "deployment_date": "2027-04-08"},
+        )
+        west_deployments = self.client.get(
+            "/api/site/workforce-deployments/",
+            {"site": str(west_site.pk), "deployment_date": "2027-04-08"},
+        )
+        self.assertEqual(east_deployments.status_code, 200)
+        self.assertEqual(len(east_deployments.data["data"]["results"]), 1)
+        self.assertEqual(west_deployments.status_code, 200)
+        self.assertEqual(len(west_deployments.data["data"]["results"]), 0)
+
+        east_attendance = self.client.get(
+            "/api/site/attendance/",
+            {"site": str(east_site.pk), "attendance_date": "2027-04-08"},
+        )
+        self.assertEqual(east_attendance.status_code, 200)
+        self.assertEqual(len(east_attendance.data["data"]["results"]), 1)
+
+        duplicate_response = self.client.post(
+            "/api/site/workforce-deployments/",
+            {
+                "project": str(self.project.pk),
+                "site": str(east_site.pk),
+                "worker": str(worker.pk),
+                "deployment_date": "2027-04-08",
+            },
+            format="json",
+        )
+        self.assertEqual(duplicate_response.status_code, 400)
+
+        other_site_same_day = self.client.post(
+            "/api/site/workforce-deployments/",
+            {
+                "project": str(self.project.pk),
+                "site": str(west_site.pk),
+                "worker": str(worker.pk),
+                "deployment_date": "2027-04-08",
+            },
+            format="json",
+        )
+        self.assertEqual(other_site_same_day.status_code, 201)
+
+        inactive_site = Site.objects.create(
+            project=self.project,
+            name="Inactive Workforce Site",
+            code="inactive-workforce",
+            status=Site.Status.INACTIVE,
+        )
+        inactive_site_deployment = self.client.post(
+            "/api/site/workforce-deployments/",
+            {
+                "project": str(self.project.pk),
+                "site": str(inactive_site.pk),
+                "worker": str(worker.pk),
+                "deployment_date": "2027-04-09",
+            },
+            format="json",
+        )
+        self.assertEqual(inactive_site_deployment.status_code, 400)
 
     def test_workforce_report_and_attendance_must_match_project(self):
         report = SiteReport.objects.create(
@@ -623,6 +1062,7 @@ class SiteReportAPITests(TestCase):
             entity_id=str(usage.pk),
         )
         self.assertEqual(event.action, AuditAction.CREATE)
+        self.assertEqual(event.actor, self.user)
         self.assertEqual(event.project_id, self.project.pk)
 
         list_response = self.client.get(
@@ -693,6 +1133,253 @@ class SiteReportAPITests(TestCase):
         self.assertEqual(update_response.status_code, 400)
         self.assertIn("report", update_response.data["errors"])
         self.assertEqual(delete_response.status_code, 400)
+
+    def test_equipment_custody_can_be_issued_and_returned_by_worker_without_login(self):
+        site = Site.objects.create(
+            project=self.project,
+            name="Equipment Custody Site",
+            code="equipment-custody-site",
+        )
+        worker = Worker.objects.create(
+            organization=self.organization,
+            first_name="Custody",
+            last_name="Worker",
+        )
+        issue_response = self.client.post(
+            "/api/site/equipment-custody/",
+            {
+                "project": str(self.project.pk),
+                "site": str(site.pk),
+                "equipment_name": "Excavator",
+                "equipment_identifier": "EX-044",
+                "issued_to_worker": str(worker.pk),
+                "condition_out": "Bucket and tracks inspected.",
+                "issue_notes": "Issued for drainage excavation.",
+            },
+            format="json",
+        )
+        self.assertEqual(issue_response.status_code, 201, issue_response.data)
+        issue_data = issue_response.data["data"]
+        custody = EquipmentCustody.objects.get(pk=issue_data["id"])
+        self.assertIsNone(issue_data["issued_to_user"])
+        self.assertEqual(issue_data["issued_to_worker"], worker.pk)
+        self.assertEqual(issue_data["custodian_display"], str(worker))
+        self.assertEqual(issue_data["status"], "issued")
+        self.assertEqual(custody.issued_by, self.user)
+        self.assertIsNone(custody.returned_at)
+        issue_event = AuditLog.objects.get(
+            entity_type="site_operations.equipmentcustody",
+            entity_id=str(custody.pk),
+            action=AuditAction.CREATE,
+        )
+        self.assertEqual(issue_event.actor, self.user)
+
+        issued_list = self.client.get(
+            "/api/site/equipment-custody/",
+            {"site": str(site.pk), "status": "issued"},
+        )
+        self.assertEqual(issued_list.status_code, 200)
+        self.assertEqual(len(issued_list.data["data"]["results"]), 1)
+
+        duplicate_issue = self.client.post(
+            "/api/site/equipment-custody/",
+            {
+                "project": str(self.project.pk),
+                "site": str(site.pk),
+                "equipment_name": "Excavator",
+                "equipment_identifier": "EX-044",
+                "issued_to_user": str(self.user.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(duplicate_issue.status_code, 400)
+        self.assertIn("equipment_identifier", duplicate_issue.data["errors"])
+
+        return_response = self.client.post(
+            f"/api/site/equipment-custody/{custody.pk}/return/",
+            {
+                "condition_in": "Returned with bucket intact.",
+                "return_notes": "Parked in the site equipment area.",
+            },
+            format="json",
+        )
+        self.assertEqual(return_response.status_code, 200, return_response.data)
+        self.assertEqual(return_response.data["data"]["status"], "returned")
+        self.assertEqual(return_response.data["data"]["returned_by"], self.user.pk)
+        self.assertIsNotNone(return_response.data["data"]["returned_at"])
+        self.assertEqual(
+            return_response.data["data"]["condition_in"],
+            "Returned with bucket intact.",
+        )
+        custody.refresh_from_db()
+        self.assertEqual(custody.returned_by, self.user)
+        return_event = AuditLog.objects.get(
+            entity_type="site_operations.equipmentcustody",
+            entity_id=str(custody.pk),
+            action=AuditAction.STATUS_CHANGE,
+        )
+        self.assertEqual(return_event.actor, self.user)
+        self.assertEqual(
+            return_event.metadata["changed_fields"],
+            ["condition_in", "return_notes", "returned_at", "returned_by"],
+        )
+        self.assertEqual(
+            self.client.post(
+                f"/api/site/equipment-custody/{custody.pk}/return/", {}, format="json"
+            ).status_code,
+            400,
+        )
+        reissue = self.client.post(
+            "/api/site/equipment-custody/",
+            {
+                "project": str(self.project.pk),
+                "site": str(site.pk),
+                "equipment_name": "Excavator",
+                "equipment_identifier": "EX-044",
+                "issued_to_user": str(self.user.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(reissue.status_code, 201, reissue.data)
+
+    def test_equipment_custody_rejects_multiple_recipients_and_foreign_worker(self):
+        local_worker = Worker.objects.create(
+            organization=self.organization,
+            first_name="Local",
+            last_name="Custodian",
+        )
+        foreign_worker = Worker.objects.create(
+            organization=self.other_organization,
+            first_name="Foreign",
+            last_name="Custodian",
+        )
+        common_payload = {
+            "project": str(self.project.pk),
+            "equipment_name": "Plate compactor",
+            "equipment_identifier": "PC-019",
+        }
+        both_recipients = self.client.post(
+            "/api/site/equipment-custody/",
+            {
+                **common_payload,
+                "issued_to_user": str(self.user.pk),
+                "issued_to_worker": str(local_worker.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(both_recipients.status_code, 400)
+        self.assertIn("issued_to_user", both_recipients.data["errors"])
+
+        foreign_recipient = self.client.post(
+            "/api/site/equipment-custody/",
+            {
+                **common_payload,
+                "issued_to_worker": str(foreign_worker.pk),
+            },
+            format="json",
+        )
+        self.assertEqual(foreign_recipient.status_code, 400)
+        self.assertIn("issued_to_worker", foreign_recipient.data["errors"])
+
+    def test_equipment_custody_enforces_project_site_and_filters_site_records(self):
+        first_site = Site.objects.create(
+            project=self.project,
+            name="First Equipment Area",
+            code="first-equipment-area",
+        )
+        second_site = Site.objects.create(
+            project=self.project,
+            name="Second Equipment Area",
+            code="second-equipment-area",
+        )
+        other_project = Project.objects.create(
+            organization=self.organization,
+            development_phase=self.phase,
+            category=self.category,
+            name="Equipment Site Boundary Project",
+            code="equipment-site-boundary-project",
+        )
+        foreign_site = Site.objects.create(
+            project=other_project,
+            name="Foreign Equipment Area",
+            code="foreign-equipment-area",
+        )
+        common_payload = {
+            "project": str(self.project.pk),
+            "equipment_name": "Portable generator",
+            "issued_to_user": str(self.user.pk),
+        }
+        first_issue = self.client.post(
+            "/api/site/equipment-custody/",
+            {**common_payload, "site": str(first_site.pk), "equipment_identifier": "GEN-101"},
+            format="json",
+        )
+        second_issue = self.client.post(
+            "/api/site/equipment-custody/",
+            {**common_payload, "site": str(second_site.pk), "equipment_identifier": "GEN-102"},
+            format="json",
+        )
+        foreign_issue = self.client.post(
+            "/api/site/equipment-custody/",
+            {**common_payload, "site": str(foreign_site.pk), "equipment_identifier": "GEN-103"},
+            format="json",
+        )
+
+        self.assertEqual(first_issue.status_code, 201, first_issue.data)
+        self.assertEqual(second_issue.status_code, 201, second_issue.data)
+        self.assertEqual(foreign_issue.status_code, 400)
+        self.assertIn("site", foreign_issue.data["errors"])
+        site_records = self.client.get(
+            "/api/site/equipment-custody/",
+            {"site": str(first_site.pk), "status": "issued"},
+        )
+        self.assertEqual(site_records.status_code, 200)
+        self.assertEqual(
+            {item["id"] for item in site_records.data["data"]["results"]},
+            {first_issue.data["data"]["id"]},
+        )
+
+    def test_equipment_usage_rejects_negative_hours_and_cross_project_report(self):
+        report = SiteReport.objects.create(
+            project=self.project,
+            report_type=SiteReport.ReportType.DAILY,
+            report_date="2027-05-05",
+            submitted_by=self.user,
+        )
+        other_project = Project.objects.create(
+            organization=self.organization,
+            development_phase=self.phase,
+            category=self.category,
+            name="Equipment Report Boundary Project",
+            code="equipment-report-boundary-project",
+        )
+        other_report = SiteReport.objects.create(
+            project=other_project,
+            report_type=SiteReport.ReportType.DAILY,
+            report_date=report.report_date,
+            submitted_by=self.user,
+        )
+        payload = {
+            "project": str(self.project.pk),
+            "report": str(report.pk),
+            "equipment_name": "Concrete mixer",
+            "usage_date": str(report.report_date),
+            "hours_used": "-0.25",
+        }
+        negative_hours = self.client.post(
+            "/api/site/equipment-usage/", payload, format="json"
+        )
+        self.assertEqual(negative_hours.status_code, 400)
+        self.assertIn("hours_used", negative_hours.data["errors"])
+
+        mismatched_report = self.client.post(
+            "/api/site/equipment-usage/",
+            {**payload, "hours_used": "1.00", "report": str(other_report.pk)},
+            format="json",
+        )
+        self.assertEqual(mismatched_report.status_code, 400)
+        self.assertIn("report", mismatched_report.data["errors"])
+        self.assertFalse(EquipmentUsage.objects.exists())
 
     def test_equipment_usage_is_hidden_without_project_permission(self):
         report = SiteReport.objects.create(
@@ -794,6 +1481,7 @@ class SiteReportAPITests(TestCase):
             entity_id=str(consumption.pk),
         )
         self.assertEqual(event.action, AuditAction.CREATE)
+        self.assertEqual(event.actor, self.user)
         self.assertEqual(event.project_id, self.project.pk)
 
         list_response = self.client.get(

@@ -14,6 +14,7 @@ from apps.projects.models import (
     Project,
     ProjectCategory,
     ProjectContractor,
+    Site,
 )
 from apps.procurement.models import (
     Delivery,
@@ -26,7 +27,7 @@ from apps.procurement.models import (
     PurchaseRequestLine,
     Supplier,
 )
-from apps.site_operations.models import MaterialConsumption
+from apps.site_operations.models import MaterialConsumption, SiteReport
 
 
 class ProcurementTraceabilityAPITests(TestCase):
@@ -39,6 +40,9 @@ class ProcurementTraceabilityAPITests(TestCase):
         self.field_user = User.objects.create_user(username="trace-field-user", password="Pass-2026-Strong!")
         self.organization = Organization.objects.create(name="Traceability Org", code="trace-org")
         self.project = self.make_project("Trace Road", "trace-road")
+        self.site = Site.objects.create(
+            project=self.project, name="Trace Site", code="trace-site"
+        )
 
         self.add_role(self.requester, "trace-request-role", "Trace Requester", "materials-request", "purchase-requests-submit")
         self.add_role(self.reviewer, "trace-review-role", "Trace Reviewer", "procurement-manage", "purchase-requests-approve")
@@ -58,6 +62,11 @@ class ProcurementTraceabilityAPITests(TestCase):
         )
         self.project_store = StockLocation.objects.create(
             organization=self.organization, project=self.project, code="TRACE-SITE", name="Trace Project Store",
+            site=self.site, location_type=StockLocation.LocationType.SITE,
+        )
+        self.allocation_location = StockLocation.objects.create(
+            organization=self.organization, project=self.project, site=self.site,
+            code="TRACE-ALLOC", name="Trace Allocation Point",
             location_type=StockLocation.LocationType.SITE,
         )
 
@@ -90,13 +99,20 @@ class ProcurementTraceabilityAPITests(TestCase):
             "/api/procurement/material-requests/",
             {
                 "project": str(self.project.pk),
+                "site": str(self.site.pk),
                 "purpose": "Cement for the road foundation.",
                 "items": [{"material": str(self.material.pk), "quantity": "10.000"}],
             }, format="json",
         )
         self.assertEqual(request_response.status_code, status.HTTP_201_CREATED, request_response.data)
+        self.assertEqual(request_response.data["data"]["site"], self.site.pk)
         material_request_id = request_response.data["data"]["id"]
         material_request_line_id = request_response.data["data"]["items"][0]["id"]
+        site_requests = self.client.get(
+            "/api/procurement/material-requests/", {"site": str(self.site.pk)}
+        )
+        self.assertEqual(site_requests.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(site_requests.data["data"]["results"]), 1)
 
         self.assertEqual(
             self.client.post(f"/api/procurement/material-requests/{material_request_id}/submit/", {}, format="json").status_code,
@@ -115,6 +131,7 @@ class ProcurementTraceabilityAPITests(TestCase):
             {"material_request": material_request_id}, format="json",
         )
         self.assertEqual(purchase_request_response.status_code, status.HTTP_201_CREATED, purchase_request_response.data)
+        self.assertEqual(purchase_request_response.data["data"]["site"], self.site.pk)
         purchase_request_id = purchase_request_response.data["data"]["id"]
         purchase_request_line_id = purchase_request_response.data["data"]["items"][0]["id"]
         purchase_request_line = PurchaseRequestLine.objects.get(pk=purchase_request_line_id)
@@ -147,6 +164,7 @@ class ProcurementTraceabilityAPITests(TestCase):
             }, format="json",
         )
         self.assertEqual(order_response.status_code, status.HTTP_201_CREATED, order_response.data)
+        self.assertEqual(order_response.data["data"]["site"], self.site.pk)
         order_id = order_response.data["data"]["id"]
         order_line_id = order_response.data["data"]["items"][0]["id"]
         self.assertEqual(
@@ -168,29 +186,61 @@ class ProcurementTraceabilityAPITests(TestCase):
             }, format="json",
         )
         self.assertEqual(delivery_response.status_code, status.HTTP_201_CREATED, delivery_response.data)
+        self.assertEqual(delivery_response.data["data"]["site"], self.site.pk)
         delivery_id = delivery_response.data["data"]["id"]
         received = self.client.post(
             f"/api/procurement/deliveries/{delivery_id}/confirm/",
-            {"stock_location": str(self.warehouse.pk)}, format="json",
+            {"stock_location": str(self.project_store.pk)}, format="json",
         )
         self.assertEqual(received.status_code, status.HTTP_200_OK, received.data)
+        self.assertEqual(received.data["data"]["receiving_site"], self.site.pk)
+        self.assertEqual(
+            self.client.get(
+                "/api/procurement/deliveries/", {"receiving_site": str(self.site.pk)}
+            ).status_code,
+            status.HTTP_200_OK,
+        )
 
         allocation_response = self.client.post(
             "/api/inventory/material-allocations/",
             {
                 "project": str(self.project.pk),
                 "material": str(self.material.pk),
-                "source_location": str(self.warehouse.pk),
-                "destination_location": str(self.project_store.pk),
+                "source_location": str(self.project_store.pk),
+                "destination_location": str(self.allocation_location.pk),
                 "purchase_request_line": purchase_request_line_id,
                 "allocated_quantity": "5.000",
                 "notes": "Road foundation allocation.",
             }, format="json",
         )
         self.assertEqual(allocation_response.status_code, status.HTTP_201_CREATED, allocation_response.data)
+        self.assertEqual(allocation_response.data["data"]["site"], self.site.pk)
         allocation_id = allocation_response.data["data"]["id"]
-
         self.auth(self.field_user)
+
+        other_site = Site.objects.create(
+            project=self.project, name="Other Trace Site", code="other-trace-site"
+        )
+        wrong_site_report = SiteReport.objects.create(
+            project=self.project,
+            site=other_site,
+            report_type=SiteReport.ReportType.DAILY,
+            report_date="2026-12-04",
+            submitted_by=self.requester,
+        )
+        wrong_site_consumption = self.client.post(
+            "/api/site/material-consumption/",
+            {
+                "project": str(self.project.pk),
+                "allocation": allocation_id,
+                "report": str(wrong_site_report.pk),
+                "consumption_date": "2026-12-04",
+                "quantity": "1.000",
+            },
+            format="json",
+        )
+        self.assertEqual(wrong_site_consumption.status_code, status.HTTP_400_BAD_REQUEST)
+
         allocation_list = self.client.get(
             "/api/inventory/material-allocations/",
             {"project": str(self.project.pk)},
@@ -200,6 +250,10 @@ class ProcurementTraceabilityAPITests(TestCase):
             {item["id"] for item in allocation_list.data["data"]["results"]},
             {allocation_id},
         )
+        site_allocations = self.client.get(
+            "/api/inventory/material-allocations/", {"site": str(self.site.pk)}
+        )
+        self.assertEqual(len(site_allocations.data["data"]["results"]), 1)
         self.assertEqual(
             self.client.get("/api/inventory/material-allocations/").status_code,
             status.HTTP_403_FORBIDDEN,
@@ -215,6 +269,12 @@ class ProcurementTraceabilityAPITests(TestCase):
             }, format="json",
         )
         self.assertEqual(consumption_response.status_code, status.HTTP_201_CREATED, consumption_response.data)
+        self.assertEqual(consumption_response.data["data"]["site"], self.site.pk)
+        site_consumption = self.client.get(
+            "/api/site/material-consumption/", {"site": str(self.site.pk)}
+        )
+        self.assertEqual(site_consumption.status_code, status.HTTP_200_OK)
+        self.assertEqual(len(site_consumption.data["data"]["results"]), 1)
 
         material_request = MaterialRequest.objects.get(pk=material_request_id)
         purchase_request = PurchaseRequest.objects.get(pk=purchase_request_id)
@@ -229,16 +289,71 @@ class ProcurementTraceabilityAPITests(TestCase):
         self.assertEqual(purchase_request.material_request_id, material_request.pk)
         self.assertEqual(order.purchase_request_id, purchase_request.pk)
         self.assertEqual(receipt_line.purchase_order_line.purchase_order_id, order.pk)
-        self.assertEqual(receipt_movement.to_location_id, self.warehouse.pk)
+        self.assertEqual(receipt_movement.to_location_id, self.project_store.pk)
         self.assertEqual(receipt_movement.quantity, 7)
         self.assertEqual(allocation.purchase_request_line_id, purchase_request_line.pk)
         self.assertEqual(allocation_movement.from_location_id, receipt_movement.to_location_id)
         self.assertEqual(consumption.allocation_id, allocation.pk)
         self.assertEqual(consumption.stock_movement.allocation_id, allocation.pk)
-        self.assertEqual(consumption.stock_movement.from_location_id, self.project_store.pk)
+        self.assertEqual(consumption.stock_movement.from_location_id, self.allocation_location.pk)
         self.assertEqual(allocation.remaining_quantity, 2)
         self.assertEqual(StockBalance.objects.get(material=self.material, location=self.project_store).quantity_on_hand, 2)
-        self.assertEqual(StockBalance.objects.get(material=self.material, location=self.warehouse).quantity_on_hand, 2)
+        self.assertEqual(StockBalance.objects.get(material=self.material, location=self.allocation_location).quantity_on_hand, 2)
+        self.assertFalse(
+            StockBalance.objects.filter(
+                material=self.material, location=self.warehouse
+            ).exists()
+        )
+
+    def test_material_site_links_cannot_cross_project_boundaries(self):
+        other_project = self.make_project("Other Trace Project", "other-trace-project")
+        other_site = Site.objects.create(
+            project=other_project,
+            name="Foreign Trace Site",
+            code="foreign-trace-site",
+        )
+        self.auth(self.requester)
+        request_response = self.client.post(
+            "/api/procurement/material-requests/",
+            {
+                "project": str(self.project.pk),
+                "site": str(other_site.pk),
+                "items": [{"material": str(self.material.pk), "quantity": "1.000"}],
+            },
+            format="json",
+        )
+        self.assertEqual(request_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("site", request_response.data["errors"])
+
+        self.auth(self.procurement)
+        location_response = self.client.post(
+            "/api/inventory/stock-locations/",
+            {
+                "organization": str(self.organization.pk),
+                "project": str(self.project.pk),
+                "site": str(other_site.pk),
+                "code": "FOREIGN-SITE-LOCATION",
+                "name": "Invalid Site Location",
+            },
+            format="json",
+        )
+        self.assertEqual(location_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("site", location_response.data["errors"])
+
+        allocation_response = self.client.post(
+            "/api/inventory/material-allocations/",
+            {
+                "project": str(self.project.pk),
+                "site": str(other_site.pk),
+                "material": str(self.material.pk),
+                "source_location": str(self.warehouse.pk),
+                "destination_location": str(self.project_store.pk),
+                "allocated_quantity": "1.000",
+            },
+            format="json",
+        )
+        self.assertEqual(allocation_response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("site", allocation_response.data["errors"])
 
 
 class ContractorProcurementRestrictionTests(TestCase):
