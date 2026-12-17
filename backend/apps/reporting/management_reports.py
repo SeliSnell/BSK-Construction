@@ -159,6 +159,11 @@ class ManagementReportView(APIView):
     permission_classes = (IsAuthenticated,)
 
     def get(self, request: Request, report_type: str):
+        from apps.investor_relations.access import is_investor_account
+        if is_investor_account(request.user):
+            raise PermissionDenied(
+                "Investor accounts cannot access internal management reports."
+            )
         if report_type not in REPORT_PERMISSIONS:
             return api_response({"report_type": report_type}, message="Unknown report.", status_code=404)
 
@@ -195,13 +200,20 @@ class ManagementReportView(APIView):
                 task_count=Count("tasks", filter=Q(tasks__is_active=True)),
                 task_progress=Avg("tasks__progress_percent", filter=Q(tasks__is_active=True)),
             )
+            from apps.projects.progress import schedule_condition_for_project
             for project in annotated.order_by("name"):
                 can_view_plan = project.pk in planning_ids
                 rows.append({
                     "project_id": str(project.pk), "project_code": project.code, "project_name": project.name,
                     "status": project.status, "priority": project.priority,
                     "planned_completion_date": project.planned_completion_date.isoformat() if project.planned_completion_date else None,
-                    "progress_percent": round(float(project.task_progress), 1) if can_view_plan and project.task_progress is not None else None,
+                    # Physical progress metric — claimed/unweighted; label included so
+                    # readers know what this number represents.
+                    "claimed_progress_percent": round(float(project.task_progress), 1) if can_view_plan and project.task_progress is not None else None,
+                    "progress_percent": round(float(project.task_progress), 1) if can_view_plan and project.task_progress is not None else None,  # compat alias
+                    "progress_metric_label": "Claimed task progress (unweighted average)" if can_view_plan else None,
+                    # Schedule metric — computed from dates, separate from physical progress.
+                    "schedule_condition": schedule_condition_for_project(project, today) if can_view_plan else None,
                     "task_count": project.task_count if can_view_plan else None,
                 })
         elif report_type == "procurement":
@@ -317,7 +329,12 @@ class ManagementReportView(APIView):
                 rows.append({
                     "record_type": "task", "project_code": task.project.code, "project_name": task.project.name,
                     "work_package": task.work_package.name, "task_code": task.code, "task_name": task.name,
-                    "status": task.status, "progress_percent": task.progress_percent,
+                    "status": task.status,
+                    # Claimed/unweighted manual entry — labeled to avoid confusion with
+                    # independently verified physical progress.
+                    "claimed_progress_percent": task.progress_percent,
+                    "progress_percent": task.progress_percent,  # compat alias
+                    "progress_metric_label": "Claimed task progress (manually entered)",
                     "planned_completion_date": task.planned_completion_date.isoformat(),
                     "days_overdue": (today - task.planned_completion_date).days,
                 })

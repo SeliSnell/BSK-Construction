@@ -19,7 +19,12 @@ type Schedule = {
 type SiteReport = { id: string; project: string; report_type: string; report_date: string; status: string; updated_at: string }
 type ExecutiveSummary = {
   projects: { total: number; active: number; delayed: number; at_risk: number; completed: number; planning: number; on_hold: number; status_counts: Record<string, number> }
-  tasks: { total: number; completed: number; overdue: number; overall_progress_percent: number | null } | null
+  tasks: {
+    total: number; completed: number; overdue: number
+    overall_progress_percent: number | null
+    progress_metric_label: string
+    progress_metric_note: string
+  } | null
   projects_awaiting_approval: number | null
   upcoming_milestones: number | null
   pending_site_reports: number | null
@@ -164,14 +169,14 @@ export function OverviewDashboard({ projects, loading, error, searchTerm, canPla
     </section>
     <div className="dashboard-grid">
       <section className="panel projects-panel"><div className="panel-heading"><div><span className="eyebrow">PORTFOLIO</span><h2>Project overview</h2></div><button className="text-button" onClick={() => onNavigate('Projects')} type="button">View projects <Icon name="arrow-up-right" size={15} /></button></div>
-        {loading ? <p className="api-loading">Loading project records…</p> : filteredProjects.length ? <div className="table-scroll"><table className="project-table"><thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col">Progress</th><th scope="col">Target</th></tr></thead><tbody>{filteredProjects.slice(0, 6).map((project) => {
+        {loading ? <p className="api-loading">Loading project records…</p> : filteredProjects.length ? <div className="table-scroll"><table className="project-table"><thead><tr><th scope="col">Project</th><th scope="col">Status</th><th scope="col" title="Unweighted mean of manually entered task percentages — claimed, not independently verified">Progress (claimed)</th><th scope="col">Target</th></tr></thead><tbody>{filteredProjects.slice(0, 6).map((project) => {
           const tasks = schedules[project.id]?.tasks ?? []
           const progress = tasks.length ? Math.round(tasks.reduce((sum, task) => sum + task.progress_percent, 0) / tasks.length) : null
           return <tr key={project.id}><td><div className="project-name">{project.name}</div><div className="project-meta">{project.code} <span>/</span> {project.priority}</div></td><td><span className={`status-badge ${project.status.replaceAll('_', '-')}`}><span />{project.status.replaceAll('_', ' ')}</span></td><td><div className="table-progress"><div className="progress-track"><span style={{ width: `${progress ?? 0}%` }} /></div><span>{canPlan ? scheduleLoaded ? progress === null ? '—' : `${progress}%` : '…' : '—'}</span></div></td><td className="target-cell">{formatDate(project.planned_completion_date)}</td></tr>
         })}</tbody></table></div> : <EmptyState description="No project records match this search in your organization." icon="projects" title="No projects found" />}
       </section>
       <section className="panel progress-panel"><div className="panel-heading"><div><span className="eyebrow">DELIVERY</span><h2>Progress snapshot</h2></div><span className="demo-mini-tag">LIVE DATA</span></div>
-        <div className="progress-summary"><div className="progress-ring" style={{ background: `conic-gradient(var(--accent) 0 ${overallProgress ?? 0}%, #2c3740 ${overallProgress ?? 0}% 100%)` }}><span>{overallProgress ?? '—'}<small>{overallProgress === null ? '' : '%'}</small></span></div><div><strong>{canPlan ? 'Overall task progress' : 'Planning access required'}</strong><span>{canPlan ? `${summary?.tasks?.total ?? allTasks.length} tasks across ${Object.keys(schedules).length || projects.length} projects` : 'Your role does not include planning data'}</span></div></div>
+        <div className="progress-summary"><div className="progress-ring" style={{ background: `conic-gradient(var(--accent) 0 ${overallProgress ?? 0}%, #2c3740 ${overallProgress ?? 0}% 100%)` }}><span>{overallProgress ?? '—'}<small>{overallProgress === null ? '' : '%'}</small></span></div><div><strong>{canPlan ? 'Claimed task progress' : 'Planning access required'}</strong><span>{canPlan ? `Unweighted mean across ${summary?.tasks?.total ?? allTasks.length} tasks · ${Object.keys(schedules).length || projects.length} projects` : 'Your role does not include planning data'}</span>{canPlan && summary?.tasks?.progress_metric_note && <small className="metric-note" title={summary.tasks.progress_metric_note}>ⓘ Not independently verified</small>}</div></div>
         <div className="progress-legend">{statusGroups.map((group) => <div key={group.label}><span className={`legend-dot ${group.tone}`} />{group.label}<strong>{projects.length ? `${Math.round(group.count / projects.length * 100)}%` : '0%'}</strong></div>)}</div>
         <div aria-label="Live task progress by project" className="mini-chart">{chartProjects.length ? chartProjects.map(({ project, progress }) => <span key={project.id} title={`${project.name}: ${canPlan && scheduleLoaded ? `${progress}%` : 'No planning data'}`} style={{ height: `${canPlan && scheduleLoaded ? Math.max(progress, 4) : 8}%` }} />) : <span className="chart-empty" />}</div><div className="chart-caption"><span>Projects in scope</span><span>Task completion</span></div>
       </section>

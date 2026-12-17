@@ -13,21 +13,47 @@ type SiteRecord = {
   location: string; status: 'active' | 'inactive'; created_at: string; updated_at: string
 }
 type Lookup = {
-  id: string
-  name: string
-  code?: string
-  sequence?: number
-  development?: string
-  phase_count?: number
-  status?: string
-  start_date?: string | null
-  end_date?: string | null
+  id: string; name: string; code?: string; sequence?: number; development?: string
+  phase_count?: number; status?: string; start_date?: string | null; end_date?: string | null
 }
 type WorkspaceRecord = {
   hierarchy?: { development: Lookup; development_phase: Lookup }
   modules?: { key: string; label: string; enabled: boolean }[]
 }
-type Props = { organizationId: string; organizationName: string; canManage: boolean; canPlan: boolean; canViewOrganizationHierarchy: boolean; searchTerm: string }
+type Risk = {
+  id: string; project: string; title: string; category: string
+  likelihood: number; impact: number; risk_score: number; risk_level: string
+  status: string; due_date: string | null
+}
+type ScheduleTask = {
+  id: string; name: string; code: string; status: string; priority: string
+  planned_completion_date: string | null; progress_percent: number; work_package_id: string
+}
+type ScheduleWorkPackage = {
+  id: string; name: string; code: string; status: string; sequence: number
+  start_date: string | null; planned_completion_date: string | null; weight: string | null
+}
+type ScheduleMilestone = {
+  id: string; name: string; code: string; target_date: string | null
+  achieved_date: string | null; status: string; work_package_id: string | null
+}
+type TeamMember = {
+  id: string; project: string; user: string; role_title: string
+  start_date: string | null; end_date: string | null; status: string
+}
+type ProjectDocument = {
+  id: string; project: string; category_name: string; title: string
+  description: string; latest_version: number; created_at: string
+}
+type ActivityEvent = {
+  id: string; created_at: string; actor: string | null; action: string
+  entity_type: string; summary: string
+}
+type WorkspaceModule = 'overview' | 'work_breakdown' | 'tasks' | 'schedule' | 'team' | 'documents' | 'activity'
+type Props = {
+  organizationId: string; organizationName: string; canManage: boolean; canPlan: boolean
+  canViewOrganizationHierarchy: boolean; canViewIssues: boolean; searchTerm: string
+}
 type HierarchyTab = 'projects' | 'developments' | 'phases' | 'categories'
 
 function errorText(error: unknown) {
@@ -38,7 +64,7 @@ function errorText(error: unknown) {
   catch { return error.message }
 }
 
-export function ProjectsWorkspacePage({ organizationId, organizationName, canManage, canPlan, canViewOrganizationHierarchy, searchTerm }: Props) {
+export function ProjectsWorkspacePage({ organizationId, organizationName, canManage, canPlan, canViewOrganizationHierarchy, canViewIssues, searchTerm }: Props) {
   const [projects, setProjects] = useState<Project[]>([])
   const [categories, setCategories] = useState<Lookup[]>([])
   const [developments, setDevelopments] = useState<Lookup[]>([])
@@ -106,7 +132,7 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
 
   const filteredProjects = useMemo(() => {
     const needle = searchTerm.trim().toLowerCase()
-    return needle ? projects.filter((project) => `${project.name} ${project.code} ${project.location}`.toLowerCase().includes(needle)) : projects
+    return needle ? projects.filter((p) => `${p.name} ${p.code} ${p.location}`.toLowerCase().includes(needle)) : projects
   }, [projects, searchTerm])
   const loading = Boolean(organizationId && loadedOrganizationId !== organizationId)
 
@@ -134,40 +160,11 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
     setError(''); setNotice('')
     try {
       if (hierarchyTab === 'developments') {
-        await apiRequest('/api/projects/developments/', {
-          method: 'POST',
-          body: JSON.stringify({
-            organization: organizationId,
-            name: form.get('name'),
-            code: form.get('code'),
-            description: form.get('description'),
-            location: form.get('location'),
-          }),
-        })
+        await apiRequest('/api/projects/developments/', { method: 'POST', body: JSON.stringify({ organization: organizationId, name: form.get('name'), code: form.get('code'), description: form.get('description'), location: form.get('location') }) })
       } else if (hierarchyTab === 'phases') {
-        await apiRequest('/api/projects/phases/', {
-          method: 'POST',
-          body: JSON.stringify({
-            development: form.get('development'),
-            name: form.get('name'),
-            code: form.get('code'),
-            description: form.get('description'),
-            sequence: form.get('sequence'),
-            start_date: form.get('start_date') || null,
-            end_date: form.get('end_date') || null,
-            status: form.get('status'),
-          }),
-        })
+        await apiRequest('/api/projects/phases/', { method: 'POST', body: JSON.stringify({ development: form.get('development'), name: form.get('name'), code: form.get('code'), description: form.get('description'), sequence: form.get('sequence'), start_date: form.get('start_date') || null, end_date: form.get('end_date') || null, status: form.get('status') }) })
       } else {
-        await apiRequest('/api/projects/categories/', {
-          method: 'POST',
-          body: JSON.stringify({
-            organization: organizationId,
-            name: form.get('name'),
-            code: form.get('code'),
-            description: form.get('description'),
-          }),
-        })
+        await apiRequest('/api/projects/categories/', { method: 'POST', body: JSON.stringify({ organization: organizationId, name: form.get('name'), code: form.get('code'), description: form.get('description') }) })
       }
       setShowHierarchyForm(false)
       setNotice(hierarchyTab === 'developments' ? 'Development created.' : hierarchyTab === 'phases' ? 'Development phase created.' : 'Project category created.')
@@ -179,26 +176,25 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
     <div className="projects-page">
       <div className="page-heading">
         <div><span className="eyebrow">{organizationName}</span><h1>Projects</h1><p>Projects and their delivery context from the live project register.</p></div>
-        {canManage && <button className="button-primary" onClick={() => { setShowForm((value) => !value); setSelectedProject(null) }} type="button">{showForm ? 'Close form' : 'New project'}</button>}
+        {canManage && <button className="button-primary" onClick={() => { setShowForm((v) => !v); setSelectedProject(null) }} type="button">{showForm ? 'Close form' : 'New project'}</button>}
       </div>
       {error && <div className="api-alert" role="alert">{error}<button onClick={() => void loadProjects()} type="button">Retry</button></div>}
       {notice && <div className="api-notice" role="status">{notice}</div>}
       {!selectedProject && !showForm && canViewOrganizationHierarchy && <div className="module-tabs" role="tablist" aria-label="Project register sections">
-        {([
-          ['projects', 'Project register'],
-          ['developments', 'Developments'],
-          ['phases', 'Development phases'],
-          ['categories', 'Categories'],
-        ] as const).map(([tab, label]) => <button aria-selected={hierarchyTab === tab} className={hierarchyTab === tab ? 'active' : ''} key={tab} onClick={() => { setHierarchyTab(tab); setShowHierarchyForm(false); setNotice('') }} role="tab" type="button">{label}</button>)}
+        {(['projects', 'developments', 'phases', 'categories'] as const).map((tab) =>
+          <button aria-selected={hierarchyTab === tab} className={hierarchyTab === tab ? 'active' : ''} key={tab} onClick={() => { setHierarchyTab(tab); setShowHierarchyForm(false); setNotice('') }} role="tab" type="button">
+            {tab === 'projects' ? 'Project register' : tab === 'developments' ? 'Developments' : tab === 'phases' ? 'Development phases' : 'Categories'}
+          </button>
+        )}
       </div>}
       {showForm && <form className="panel api-form" onSubmit={createProject}>
         <div className="panel-heading"><div><span className="eyebrow">PROJECT SETUP</span><h2>Create project</h2></div></div>
         <div className="api-form-grid">
           <label>Project name<input name="name" required maxLength={200} /></label>
           <label>Project code<input name="code" required maxLength={50} /></label>
-          <label>Development<select onChange={(event) => { setDevelopmentId(event.target.value); setPhases([]) }} required value={developmentId}><option value="">Select development</option>{developments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label>Phase<select name="phase" required disabled={!developmentId}><option value="">Select phase</option>{phases.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label>Category<select name="category" required defaultValue=""><option value="">Select category</option>{categories.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label>Development<select onChange={(e) => { setDevelopmentId(e.target.value); setPhases([]) }} required value={developmentId}><option value="">Select development</option>{developments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+          <label>Phase<select name="phase" required disabled={!developmentId}><option value="">Select phase</option>{phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label>Category<select name="category" required defaultValue=""><option value="">Select category</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
           <label>Status<select name="status" defaultValue="planning"><option value="planning">Planning</option><option value="in_progress">In progress</option><option value="on_hold">On hold</option><option value="at_risk">At risk</option></select></label>
           <label>Priority<select name="priority" defaultValue="medium"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label>
           <label>Approved budget (GHS)<input name="approved_budget" min="0" step="0.01" type="number" defaultValue="0" /></label>
@@ -209,52 +205,69 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
         </div>
         <div className="api-form-actions"><button className="button-secondary" onClick={() => setShowForm(false)} type="button">Cancel</button><button className="button-primary" type="submit">Create project</button></div>
       </form>}
-      {selectedProject ? <ProjectDetail project={selectedProject} canPlan={canPlan} canManage={canManage} onBack={() => setSelectedProject(null)} /> : hierarchyTab !== 'projects' ? (
+      {selectedProject ? (
+        <ProjectDetail project={selectedProject} canPlan={canPlan} canManage={canManage} canViewIssues={canViewIssues} onBack={() => setSelectedProject(null)} />
+      ) : hierarchyTab !== 'projects' ? (
         <section className="panel projects-directory">
           <div className="panel-heading">
             <div><span className="eyebrow">PROJECT HIERARCHY</span><h2>{hierarchyTab === 'developments' ? 'Developments' : hierarchyTab === 'phases' ? 'Development phases' : 'Project categories'}</h2></div>
-            {canManage && <button className="button-primary" onClick={() => setShowHierarchyForm((open) => !open)} type="button">{showHierarchyForm ? 'Close form' : hierarchyTab === 'developments' ? 'New development' : hierarchyTab === 'phases' ? 'New phase' : 'New category'}</button>}
+            {canManage && <button className="button-primary" onClick={() => setShowHierarchyForm((o) => !o)} type="button">{showHierarchyForm ? 'Close form' : hierarchyTab === 'developments' ? 'New development' : hierarchyTab === 'phases' ? 'New phase' : 'New category'}</button>}
           </div>
           {showHierarchyForm && canManage && <form className="api-form hierarchy-form" onSubmit={createHierarchyRecord}>
             <div className="api-form-grid">
-              {hierarchyTab === 'phases' && <label>Development<select name="development" required defaultValue=""><option value="">Select development</option>{developments.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>}
+              {hierarchyTab === 'phases' && <label>Development<select name="development" required defaultValue=""><option value="">Select development</option>{developments.map((d) => <option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}</select></label>}
               <label>Name<input name="name" required maxLength={200} /></label>
               <label>Code<input name="code" required maxLength={50} /></label>
               {hierarchyTab === 'developments' && <label>Location<input name="location" maxLength={255} /></label>}
-              {hierarchyTab === 'phases' && <>
-                <label>Sequence<input name="sequence" required min="1" type="number" defaultValue="1" /></label>
-                <label>Status<select name="status" defaultValue="planned"><option value="planned">Planned</option><option value="active">Active</option><option value="on_hold">On hold</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>
-                <label>Start date<input name="start_date" type="date" /></label>
-                <label>End date<input name="end_date" type="date" /></label>
-              </>}
+              {hierarchyTab === 'phases' && <><label>Sequence<input name="sequence" required min="1" type="number" defaultValue="1" /></label><label>Status<select name="status" defaultValue="planned"><option value="planned">Planned</option><option value="active">Active</option><option value="on_hold">On hold</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label><label>Start date<input name="start_date" type="date" /></label><label>End date<input name="end_date" type="date" /></label></>}
               <label className="api-form-wide">Description<textarea name="description" rows={2} /></label>
             </div>
             <div className="api-form-actions"><button className="button-secondary" onClick={() => setShowHierarchyForm(false)} type="button">Cancel</button><button className="button-primary" type="submit">Save record</button></div>
           </form>}
-          {hierarchyTab === 'developments' ? <div className="hierarchy-grid">
-            {developments.length ? developments.map((item) => <article className="hierarchy-card" key={item.id}><span className="eyebrow">{item.code}</span><h3>{item.name}</h3><p>{item.phase_count ? `${item.phase_count} phase(s)` : 'No phases recorded'}</p></article>) : <EmptyState description="Create a development to begin the project hierarchy." icon="projects" title="No developments" />}
-          </div> : hierarchyTab === 'phases' ? <div className="table-scroll">
-            {hierarchyPhases.length ? <table className="project-table expanded"><thead><tr><th>Sequence</th><th>Phase</th><th>Status</th><th>Start</th><th>End</th></tr></thead><tbody>{hierarchyPhases.map((item) => <tr key={item.id}><td>{item.sequence ?? '—'}</td><td>{item.name}<div className="project-meta">{item.code}</div></td><td>{item.status?.replaceAll('_', ' ') ?? 'planned'}</td><td>{item.start_date || '—'}</td><td>{item.end_date || '—'}</td></tr>)}</tbody></table> : <EmptyState description="Create phases for a development to organize projects." icon="planning" title="No development phases" />}
-          </div> : <div className="hierarchy-grid">
-            {categories.length ? categories.map((item) => <article className="hierarchy-card" key={item.id}><span className="eyebrow">{item.code}</span><h3>{item.name}</h3></article>) : <EmptyState description="Create configurable categories for project classification." icon="layers" title="No project categories" />}
-          </div>}
+          {hierarchyTab === 'developments' ? (
+            <div className="hierarchy-grid">
+              {developments.length ? developments.map((d) => <article className="hierarchy-card" key={d.id}><span className="eyebrow">{d.code}</span><h3>{d.name}</h3><p>{d.phase_count ? `${d.phase_count} phase(s)` : 'No phases recorded'}</p></article>) : <EmptyState description="Create a development to begin the project hierarchy." icon="projects" title="No developments" />}
+            </div>
+          ) : hierarchyTab === 'phases' ? (
+            <div className="table-scroll">
+              {hierarchyPhases.length ? <table className="project-table expanded"><thead><tr><th>Sequence</th><th>Phase</th><th>Status</th><th>Start</th><th>End</th></tr></thead><tbody>{hierarchyPhases.map((p) => <tr key={p.id}><td>{p.sequence ?? '—'}</td><td>{p.name}<div className="project-meta">{p.code}</div></td><td>{p.status?.replaceAll('_', ' ') ?? 'planned'}</td><td>{p.start_date || '—'}</td><td>{p.end_date || '—'}</td></tr>)}</tbody></table> : <EmptyState description="Create phases for a development to organize projects." icon="planning" title="No development phases" />}
+            </div>
+          ) : (
+            <div className="hierarchy-grid">
+              {categories.length ? categories.map((c) => <article className="hierarchy-card" key={c.id}><span className="eyebrow">{c.code}</span><h3>{c.name}</h3></article>) : <EmptyState description="Create configurable categories for project classification." icon="layers" title="No project categories" />}
+            </div>
+          )}
         </section>
       ) : (
         <section className="panel projects-directory">
           <div className="panel-heading"><div><span className="eyebrow">PROJECT REGISTER</span><h2>{organizationName}</h2></div><span className="record-count">{projects.length} records</span></div>
-          {loading ? <p className="api-loading">Loading projects…</p> : filteredProjects.length ? <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Project</th><th>Status</th><th>Priority</th><th>Approved budget</th><th>Planned finish</th><th /></tr></thead><tbody>{filteredProjects.map((project) => <tr key={project.id}>
-            <td><button className="project-link" onClick={() => { setSelectedProject(project); setShowForm(false); setNotice('') }} type="button">{project.name}</button><div className="project-meta">{project.code}{project.location && ` · ${project.location}`}</div></td>
-            <td><span className={`status-badge ${project.status}`}>{project.status.replaceAll('_', ' ')}</span></td><td>{project.priority}</td><td>GHS {Number(project.approved_budget).toLocaleString('en-GH', { minimumFractionDigits: 2 })}</td><td>{project.planned_completion_date || 'Not set'}</td><td><button className="text-button" onClick={() => setSelectedProject(project)} type="button">Open</button></td>
-          </tr>)}</tbody></table></div> : <EmptyState description="No project records are available in this organization yet." icon="projects" title="No projects found" />}
+          {loading ? <p className="api-loading">Loading projects…</p> : filteredProjects.length ? (
+            <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Project</th><th>Status</th><th>Priority</th><th>Approved budget</th><th>Planned finish</th><th /></tr></thead><tbody>
+              {filteredProjects.map((project) => <tr key={project.id}>
+                <td><button className="project-link" onClick={() => { setSelectedProject(project); setShowForm(false); setNotice('') }} type="button">{project.name}</button><div className="project-meta">{project.code}{project.location && ` · ${project.location}`}</div></td>
+                <td><span className={`status-badge ${project.status}`}>{project.status.replaceAll('_', ' ')}</span></td>
+                <td>{project.priority}</td>
+                <td>GHS {Number(project.approved_budget).toLocaleString('en-GH', { minimumFractionDigits: 2 })}</td>
+                <td>{project.planned_completion_date || 'Not set'}</td>
+                <td><button className="text-button" onClick={() => setSelectedProject(project)} type="button">Open</button></td>
+              </tr>)}
+            </tbody></table></div>
+          ) : <EmptyState description="No project records are available in this organization yet." icon="projects" title="No projects found" />}
         </section>
       )}
     </div>
   )
 }
 
-function ProjectDetail({ project, canPlan, canManage, onBack }: { project: Project; canPlan: boolean; canManage: boolean; onBack: () => void }) {
+// ─── Project Detail ──────────────────────────────────────────────────────────
+
+function ProjectDetail({ project, canPlan, canManage, canViewIssues, onBack }: {
+  project: Project; canPlan: boolean; canManage: boolean; canViewIssues: boolean; onBack: () => void
+}) {
   const [progress, setProgress] = useState<Record<string, unknown> | null>(null)
   const [schedule, setSchedule] = useState<Record<string, unknown> | null>(null)
+  const [risks, setRisks] = useState<Risk[]>([])
+  const [risksLoading, setRisksLoading] = useState(false)
   const [workspace, setWorkspace] = useState<WorkspaceRecord | null>(null)
   const [sites, setSites] = useState<SiteRecord[]>([])
   const [selectedSiteId, setSelectedSiteId] = useState('')
@@ -264,22 +277,35 @@ function ProjectDetail({ project, canPlan, canManage, onBack }: { project: Proje
   const [siteSaving, setSiteSaving] = useState(false)
   const [siteNotice, setSiteNotice] = useState('')
   const [error, setError] = useState('')
+
+  // Module expansion state
+  const [activeModule, setActiveModule] = useState<WorkspaceModule | null>(null)
+  // Lazy-loaded module data
+  const [team, setTeam] = useState<TeamMember[] | null>(null)
+  const [teamLoading, setTeamLoading] = useState(false)
+  const [documents, setDocuments] = useState<ProjectDocument[] | null>(null)
+  const [docsLoading, setDocsLoading] = useState(false)
+  const [activity, setActivity] = useState<ActivityEvent[] | null>(null)
+  const [activityLoading, setActivityLoading] = useState(false)
+
   const loadSites = useCallback(async (signal?: AbortSignal) => {
     try {
       const result = await apiList<SiteRecord>(`/api/projects/sites/?project=${encodeURIComponent(project.id)}&page_size=100`, signal)
       const rows = unwrapList(result)
       setSites(rows)
-      setSelectedSiteId((current) => rows.some((site) => site.id === current) ? current : (rows.find((site) => site.status === 'active')?.id ?? rows[0]?.id ?? ''))
+      setSelectedSiteId((cur) => rows.some((s) => s.id === cur) ? cur : (rows.find((s) => s.status === 'active')?.id ?? rows[0]?.id ?? ''))
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errorText(cause))
     } finally {
       if (!signal?.aborted) setSiteLoading(false)
     }
   }, [project.id])
+
   useEffect(() => {
     const controller = new AbortController()
-    // oxlint-disable-next-line react/set-state-in-effect -- Reset loading before starting the new project's asynchronous Site request.
-    setSiteLoading(true)
+    // oxlint-disable-next-line react/set-state-in-effect -- Reset before async requests.
+    setSiteLoading(true); setRisksLoading(true); setActiveModule(null)
+    setTeam(null); setDocuments(null); setActivity(null)
     void loadSites(controller.signal)
     const requests: Promise<unknown>[] = [
       apiRequest<WorkspaceRecord>(`/api/projects/${project.id}/workspace/`, { signal: controller.signal }),
@@ -290,16 +316,62 @@ function ProjectDetail({ project, canPlan, canManage, onBack }: { project: Proje
         apiRequest<Record<string, unknown>>(`/api/projects/${project.id}/schedule/`, { signal: controller.signal }),
       )
     }
-    Promise.all(requests).then((results) => {
-      setWorkspace(results[0] as { hierarchy?: { development: Lookup; development_phase: Lookup }; modules?: { key: string; label: string; enabled: boolean }[] })
-      if (canPlan) {
-        setProgress(results[1] as Record<string, unknown>)
-        setSchedule(results[2] as Record<string, unknown>)
-      }
-    })
+    Promise.all(requests)
+      .then((results) => {
+        setWorkspace(results[0] as WorkspaceRecord)
+        if (canPlan) { setProgress(results[1] as Record<string, unknown>); setSchedule(results[2] as Record<string, unknown>) }
+      })
       .catch((cause: unknown) => { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errorText(cause)) })
+    if (canViewIssues) {
+      apiList<Risk>(`/api/issues/risks/?project=${encodeURIComponent(project.id)}&page_size=100`, controller.signal)
+        .then((r) => setRisks(unwrapList(r).filter((x) => x.status !== 'closed')))
+        .catch((cause: unknown) => { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errorText(cause)) })
+        .finally(() => { if (!controller.signal.aborted) setRisksLoading(false) })
+    } else {
+      setRisksLoading(false)
+    }
     return () => controller.abort()
-  }, [project.id, canPlan, loadSites])
+  }, [project.id, canPlan, canViewIssues, loadSites])
+
+  // Lazy-load team when module is opened
+  useEffect(() => {
+    if (activeModule !== 'team' || team !== null) return
+    setTeamLoading(true)
+    const controller = new AbortController()
+    apiList<TeamMember>(`/api/projects/team-members/?project=${encodeURIComponent(project.id)}&page_size=100`, controller.signal)
+      .then((r) => setTeam(unwrapList(r)))
+      .catch((cause: unknown) => { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errorText(cause)) })
+      .finally(() => { if (!controller.signal.aborted) setTeamLoading(false) })
+    return () => controller.abort()
+  }, [activeModule, team, project.id])
+
+  // Lazy-load documents when module is opened
+  useEffect(() => {
+    if (activeModule !== 'documents' || documents !== null) return
+    setDocsLoading(true)
+    const controller = new AbortController()
+    apiList<ProjectDocument>(`/api/documents/?project=${encodeURIComponent(project.id)}&page_size=100`, controller.signal)
+      .then((r) => setDocuments(unwrapList(r)))
+      .catch((cause: unknown) => { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errorText(cause)) })
+      .finally(() => { if (!controller.signal.aborted) setDocsLoading(false) })
+    return () => controller.abort()
+  }, [activeModule, documents, project.id])
+
+  // Lazy-load activity when module is opened
+  useEffect(() => {
+    if (activeModule !== 'activity' || activity !== null) return
+    setActivityLoading(true)
+    const controller = new AbortController()
+    apiRequest<{ results?: ActivityEvent[] } | ActivityEvent[]>(`/api/projects/${project.id}/activity/?page_size=25`, { signal: controller.signal })
+      .then((r) => setActivity(Array.isArray(r) ? r : ((r as { results?: ActivityEvent[] }).results ?? [])))
+      .catch((cause: unknown) => { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errorText(cause)) })
+      .finally(() => { if (!controller.signal.aborted) setActivityLoading(false) })
+    return () => controller.abort()
+  }, [activeModule, activity, project.id])
+
+  function toggleModule(key: WorkspaceModule) {
+    setActiveModule((cur) => cur === key ? null : key)
+  }
 
   async function saveSite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -308,13 +380,9 @@ function ProjectDetail({ project, canPlan, canManage, onBack }: { project: Proje
     try {
       const saved = await apiRequest<SiteRecord>(editingSite ? `/api/projects/sites/${editingSite.id}/` : '/api/projects/sites/', {
         method: editingSite ? 'PATCH' : 'POST',
-        body: JSON.stringify({
-          ...(!editingSite ? { project: project.id } : {}),
-          name: form.get('name'), code: form.get('code'),
-          description: form.get('description'), location: form.get('location'),
-        }),
+        body: JSON.stringify({ ...(!editingSite ? { project: project.id } : {}), name: form.get('name'), code: form.get('code'), description: form.get('description'), location: form.get('location') }),
       })
-      setSites((current) => editingSite ? current.map((site) => site.id === saved.id ? saved : site) : [...current, saved].sort((a, b) => a.name.localeCompare(b.name)))
+      setSites((cur) => editingSite ? cur.map((s) => s.id === saved.id ? saved : s) : [...cur, saved].sort((a, b) => a.name.localeCompare(b.name)))
       setSelectedSiteId(saved.id); setShowSiteForm(false); setEditingSite(null)
       setSiteNotice(editingSite ? 'Site details updated.' : 'Site created.')
     } catch (cause) { setError(errorText(cause)) }
@@ -324,23 +392,154 @@ function ProjectDetail({ project, canPlan, canManage, onBack }: { project: Proje
   async function toggleSiteStatus(site: SiteRecord) {
     setError(''); setSiteNotice('')
     try {
-      const saved = await apiRequest<SiteRecord>(`/api/projects/sites/${site.id}/`, {
-        method: 'PATCH', body: JSON.stringify({ status: site.status === 'active' ? 'inactive' : 'active' }),
-      })
-      setSites((current) => current.map((row) => row.id === saved.id ? saved : row))
-      if (saved.status === 'inactive' && selectedSiteId === saved.id) {
-        setSelectedSiteId(sites.find((row) => row.id !== saved.id && row.status === 'active')?.id ?? '')
-      }
+      const saved = await apiRequest<SiteRecord>(`/api/projects/sites/${site.id}/`, { method: 'PATCH', body: JSON.stringify({ status: site.status === 'active' ? 'inactive' : 'active' }) })
+      setSites((cur) => cur.map((s) => s.id === saved.id ? saved : s))
+      if (saved.status === 'inactive' && selectedSiteId === saved.id) setSelectedSiteId(sites.find((s) => s.id !== saved.id && s.status === 'active')?.id ?? '')
       setSiteNotice(saved.status === 'active' ? 'Site reactivated.' : 'Site deactivated.')
     } catch (cause) { setError(errorText(cause)) }
   }
 
-  const selectedSite = sites.find((site) => site.id === selectedSiteId)
+  const selectedSite = sites.find((s) => s.id === selectedSiteId)
+  const today = new Date().toISOString().slice(0, 10)
+
+  const overdueTasks = useMemo(() =>
+    ((schedule?.tasks as ScheduleTask[] | undefined) ?? []).filter(
+      (t) => t.planned_completion_date !== null && t.planned_completion_date < today && t.status !== 'completed' && t.status !== 'cancelled'
+    ), [schedule, today])
+
+  const risksByLevel = useMemo(() => {
+    const c: Record<string, number> = { critical: 0, high: 0, medium: 0, low: 0 }
+    for (const r of risks) c[r.risk_level] = (c[r.risk_level] ?? 0) + 1
+    return c
+  }, [risks])
+
+  const topRisks = useMemo(() => [...risks].sort((a, b) => b.risk_score - a.risk_score).slice(0, 5), [risks])
+
+  // Helper: render module inline content
+  function renderModuleContent(key: WorkspaceModule) {
+    const wps = (schedule?.work_packages as ScheduleWorkPackage[] | undefined) ?? []
+    const tasks = (schedule?.tasks as ScheduleTask[] | undefined) ?? []
+    const milestones = (schedule?.milestones as ScheduleMilestone[] | undefined) ?? []
+
+    switch (key) {
+      case 'overview':
+        return <div className="project-facts">
+          <span><small>Status</small><span className={`status-badge ${project.status}`}>{project.status.replaceAll('_', ' ')}</span></span>
+          <span><small>Priority</small>{project.priority}</span>
+          <span><small>Budget</small>GHS {Number(project.approved_budget).toLocaleString('en-GH', { minimumFractionDigits: 2 })}</span>
+          <span><small>Start</small>{project.start_date || 'Not set'}</span>
+          <span><small>Target completion</small>{project.planned_completion_date || 'Not set'}</span>
+          <span><small>Location</small>{project.location || 'Not set'}</span>
+          {canPlan && progress && <><span><small>Task progress</small>{String(progress.progress_percent ?? 0)}%</span><span><small>Tasks complete</small>{String(progress.completed_task_count ?? 0)} / {String(progress.task_count ?? 0)}</span><span><small>Milestones achieved</small>{String(progress.achieved_milestone_count ?? 0)} / {String(progress.milestone_count ?? 0)}</span><span><small>Overdue tasks</small><span className={overdueTasks.length > 0 ? 'status-badge at_risk' : ''}>{overdueTasks.length}</span></span></>}
+        </div>
+
+      case 'work_breakdown':
+        if (!canPlan) return <p className="api-loading">Planning access required.</p>
+        if (!schedule) return <p className="api-loading">Loading…</p>
+        return wps.length ? (
+          <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Seq</th><th>Work package</th><th>Status</th><th>Start</th><th>Target completion</th><th>Budget weight</th></tr></thead><tbody>
+            {wps.map((wp) => <tr key={wp.id}><td>{wp.sequence}</td><td>{wp.name}<div className="project-meta">{wp.code}</div></td><td><span className={`status-badge ${wp.status}`}>{wp.status.replaceAll('_', ' ')}</span></td><td>{wp.start_date || '—'}</td><td>{wp.planned_completion_date || '—'}</td><td>{wp.weight ? `${wp.weight}%` : '—'}</td></tr>)}
+          </tbody></table></div>
+        ) : <p className="api-loading">No work packages defined for this project.</p>
+
+      case 'tasks':
+        if (!canPlan) return <p className="api-loading">Planning access required.</p>
+        if (!schedule) return <p className="api-loading">Loading…</p>
+        return tasks.length ? (
+          <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Task</th><th>Work package</th><th>Priority</th><th>Progress</th><th>Status</th><th>Target</th></tr></thead><tbody>
+            {tasks.map((t) => <tr key={t.id}><td>{t.name}<div className="project-meta">{t.code}</div></td><td>{wps.find((wp) => wp.id === t.work_package_id)?.name ?? '—'}</td><td>{t.priority}</td><td>{t.progress_percent}%</td><td><span className={`status-badge ${t.status}`}>{t.status.replaceAll('_', ' ')}</span></td><td className={t.planned_completion_date && t.planned_completion_date < today && t.status !== 'completed' ? 'overdue-cell' : ''}>{t.planned_completion_date || '—'}</td></tr>)}
+          </tbody></table></div>
+        ) : <p className="api-loading">No tasks defined for this project.</p>
+
+      case 'schedule':
+        if (!canPlan) return <p className="api-loading">Planning access required.</p>
+        if (!schedule) return <p className="api-loading">Loading…</p>
+        return <>
+          <div className="project-facts">
+            <span><small>Work packages</small>{wps.length}</span>
+            <span><small>Tasks</small>{tasks.length}</span>
+            <span><small>Milestones</small>{milestones.length}</span>
+            <span><small>Schedule condition</small><span className={`schedule-condition-${String(schedule.schedule_condition ?? 'unknown')}`}>{String(schedule.schedule_condition ?? 'unknown').replaceAll('_', ' ')}</span></span>
+            <span><small>Overdue tasks</small><span className={overdueTasks.length > 0 ? 'status-badge at_risk' : ''}>{overdueTasks.length}</span></span>
+          </div>
+          <div className="schedule-list">
+            {tasks.map((t) => {
+              const isOverdue = t.planned_completion_date !== null && t.planned_completion_date < today && t.status !== 'completed' && t.status !== 'cancelled'
+              return <article className={`schedule-row${isOverdue ? ' overdue' : ''}`} key={t.id}>
+                <div className="schedule-task">
+                  <span className="eyebrow">{wps.find((wp) => wp.id === t.work_package_id)?.name ?? 'Work package'}</span>
+                  <strong>{t.name}</strong>
+                  <small>{t.code} · {t.status.replaceAll('_', ' ')}{isOverdue ? ' · OVERDUE' : ''}</small>
+                </div>
+                <div className="schedule-progress"><div className="progress-track"><span style={{ width: `${t.progress_percent}%` }} /></div><strong>{t.progress_percent}%</strong></div>
+                <div className="schedule-date"><span>{t.planned_completion_date ?? 'No target'}{isOverdue ? ' ⚠' : ''}</span></div>
+              </article>
+            })}
+            {!tasks.length && <EmptyState description="Add tasks in the Planning module to build the schedule." icon="planning" title="No scheduled tasks" />}
+          </div>
+          {milestones.length > 0 && <div className="schedule-milestones"><span className="eyebrow">MILESTONES</span>{milestones.map((m) => <article key={m.id}><span className={`status-badge ${m.status}`}>{m.status.replaceAll('_', ' ')}</span><strong>{m.name}</strong><small>{m.target_date ?? '—'}</small></article>)}</div>}
+        </>
+
+      case 'team':
+        if (teamLoading) return <p className="api-loading">Loading team…</p>
+        if (!team) return <p className="api-loading">No data.</p>
+        return team.length ? (
+          <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Role</th><th>Status</th><th>Start</th><th>End</th></tr></thead><tbody>
+            {team.map((m) => <tr key={m.id}><td>{m.role_title || '—'}</td><td><span className={`status-badge ${m.status}`}>{m.status}</span></td><td>{m.start_date || '—'}</td><td>{m.end_date || '—'}</td></tr>)}
+          </tbody></table></div>
+        ) : <p className="api-loading">No team members assigned to this project.</p>
+
+      case 'documents':
+        if (docsLoading) return <p className="api-loading">Loading documents…</p>
+        if (!documents) return <p className="api-loading">No data.</p>
+        return documents.length ? (
+          <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Title</th><th>Category</th><th>Version</th><th>Uploaded</th></tr></thead><tbody>
+            {documents.map((d) => <tr key={d.id}><td>{d.title}<div className="project-meta">{d.description || ''}</div></td><td>{d.category_name || '—'}</td><td>v{d.latest_version}</td><td>{new Date(d.created_at).toLocaleDateString()}</td></tr>)}
+          </tbody></table></div>
+        ) : <p className="api-loading">No documents uploaded for this project. Upload documents in the Documents module.</p>
+
+      case 'activity':
+        if (activityLoading) return <p className="api-loading">Loading activity…</p>
+        if (!activity) return <p className="api-loading">No data.</p>
+        return activity.length ? (
+          <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Record type</th><th>Summary</th></tr></thead><tbody>
+            {activity.map((e) => <tr key={e.id}><td>{new Date(e.created_at).toLocaleString()}</td><td>{e.actor || '—'}</td><td><span className={`status-badge ${e.action === 'CREATE' ? 'completed' : e.action === 'DELETE' ? 'at_risk' : 'in_progress'}`}>{e.action}</span></td><td>{e.entity_type}</td><td>{e.summary || '—'}</td></tr>)}
+          </tbody></table></div>
+        ) : <p className="api-loading">No activity recorded for this project yet.</p>
+
+      default:
+        return null
+    }
+  }
+
+  // ─── Render ───────────────────────────────────────────────────────────────
+
   return <section className="panel project-detail">
-    <div className="panel-heading"><div><span className="eyebrow">{project.code}</span><h2>{project.name}</h2></div><button className="button-secondary" onClick={onBack} type="button">Back to projects</button></div>
+    <div className="panel-heading">
+      <div><span className="eyebrow">{project.code}</span><h2>{project.name}</h2></div>
+      <button className="button-secondary" onClick={onBack} type="button">Back to projects</button>
+    </div>
     <p>{project.description || 'No project description provided.'}</p>
-    <div className="project-facts"><span><small>Status</small>{project.status.replaceAll('_', ' ')}</span><span><small>Priority</small>{project.priority}</span><span><small>Approved budget</small>GHS {Number(project.approved_budget).toLocaleString('en-GH', { minimumFractionDigits: 2 })}</span><span><small>Timeline</small>{project.start_date || 'Not set'} – {project.planned_completion_date || 'Not set'}</span></div>
+    <div className="project-facts">
+      <span><small>Status</small>{project.status.replaceAll('_', ' ')}</span>
+      <span><small>Priority</small>{project.priority}</span>
+      <span><small>Approved budget</small>GHS {Number(project.approved_budget).toLocaleString('en-GH', { minimumFractionDigits: 2 })}</span>
+      <span><small>Timeline</small>{project.start_date || 'Not set'} – {project.planned_completion_date || 'Not set'}</span>
+    </div>
     {error && <div className="api-alert" role="alert">{error}</div>}
+    {/* Schedule condition banner — shown when at_risk or delayed */}
+    {canPlan && progress && (progress.schedule_condition === 'at_risk' || progress.schedule_condition === 'delayed') && (
+      <div className="api-alert schedule-condition-banner" role="status">
+        <strong>Schedule {String(progress.schedule_condition).replaceAll('_', ' ').toUpperCase()}</strong>
+        {' — '}
+        {progress.schedule_condition === 'delayed'
+          ? 'One or more tasks or milestones have passed their planned dates.'
+          : overdueTasks.length > 0
+            ? `${overdueTasks.length} task${overdueTasks.length > 1 ? 's are' : ' is'} past the planned completion date.`
+            : 'A milestone is approaching its target date without being achieved.'}
+        {' Open the Schedule or Tasks module for details.'}
+      </div>
+    )}
     {workspace?.hierarchy && <div className="workspace-hierarchy">
       <div><span className="eyebrow">DEVELOPMENT</span><strong>{workspace.hierarchy.development.name}</strong><small>{workspace.hierarchy.development.code}</small></div>
       <span className="hierarchy-arrow">→</span>
@@ -348,32 +547,119 @@ function ProjectDetail({ project, canPlan, canManage, onBack }: { project: Proje
       <span className="hierarchy-arrow">→</span>
       <div><span className="eyebrow">PROJECT</span><strong>{project.name}</strong><small>{project.code}</small></div>
     </div>}
+
+    {/* Module cards — now clickable */}
     {workspace?.modules && <div className="workspace-module-grid">
-      {workspace.modules.map((module) => <article className={`workspace-module-card${module.enabled ? '' : ' disabled'}`} key={module.key}>
-        <span className="eyebrow">{module.enabled ? 'AVAILABLE' : 'ACCESS REQUIRED'}</span>
-        <strong>{module.label}</strong>
-      </article>)}
+      {workspace.modules.map((mod) => {
+        const isOpen = activeModule === mod.key
+        return <article
+          className={`workspace-module-card${mod.enabled ? '' : ' disabled'}${isOpen ? ' active' : ''}`}
+          key={mod.key}
+          onClick={() => mod.enabled ? toggleModule(mod.key as WorkspaceModule) : undefined}
+          style={mod.enabled ? { cursor: 'pointer' } : undefined}
+          aria-expanded={mod.enabled ? isOpen : undefined}
+        >
+          <span className="eyebrow">{mod.enabled ? (isOpen ? 'OPEN ▲' : 'CLICK TO OPEN ▼') : 'ACCESS REQUIRED'}</span>
+          <strong>{mod.label}</strong>
+        </article>
+      })}
     </div>}
-    {canPlan && <div className="project-facts"><span><small>Task progress</small>{progress ? `${progress.progress_percent ?? 0}%` : 'Loading…'}</span><span><small>Tasks complete</small>{progress ? `${progress.completed_task_count ?? 0} / ${progress.task_count ?? 0}` : 'Loading…'}</span><span><small>Milestones</small>{progress ? `${progress.achieved_milestone_count ?? 0} / ${progress.milestone_count ?? 0} achieved` : 'Loading…'}</span><span><small>Schedule items</small>{schedule ? String((schedule.tasks as unknown[] | undefined)?.length ?? 0) : 'Loading…'}</span></div>}
+
+    {/* Active module inline panel */}
+    {activeModule && workspace?.modules?.find((m) => m.key === activeModule)?.enabled && (
+      <section className="panel projects-directory module-inline-panel" aria-label={`${activeModule} module`}>
+        <div className="panel-heading">
+          <div>
+            <span className="eyebrow">PROJECT MODULE</span>
+            <h3>{workspace.modules.find((m) => m.key === activeModule)?.label ?? activeModule}</h3>
+          </div>
+          <button className="button-secondary" onClick={() => setActiveModule(null)} type="button">Close</button>
+        </div>
+        {renderModuleContent(activeModule)}
+      </section>
+    )}
+
+    {/* Planning summary stats (shown when no module is open or overview is open) */}
+    {canPlan && (!activeModule || activeModule === 'overview') && (
+      <div className="project-facts">
+        <span><small>Task progress</small>{progress ? `${progress.progress_percent ?? 0}%` : 'Loading…'}</span>
+        <span><small>Tasks complete</small>{progress ? `${progress.completed_task_count ?? 0} / ${progress.task_count ?? 0}` : 'Loading…'}</span>
+        <span><small>Milestones</small>{progress ? `${progress.achieved_milestone_count ?? 0} / ${progress.milestone_count ?? 0} achieved` : 'Loading…'}</span>
+        <span><small>Overdue tasks</small><span className={overdueTasks.length > 0 ? 'status-badge at_risk' : ''}>{schedule ? String(overdueTasks.length) : 'Loading…'}</span></span>
+        <span><small>Schedule items</small>{schedule ? String((schedule.tasks as unknown[] | undefined)?.length ?? 0) : 'Loading…'}</span>
+      </div>
+    )}
+
+    {/* Open risks summary */}
+    {canViewIssues && (!activeModule || activeModule === 'overview') && (
+      <section aria-labelledby="project-risks-title" className="projects-directory">
+        <div className="panel-heading">
+          <div><span className="eyebrow">RISK REGISTER</span><h3 id="project-risks-title">Open risks</h3></div>
+          {!risksLoading && <span className="record-count">{risks.length} open</span>}
+        </div>
+        {risksLoading ? <p className="api-loading">Loading risks…</p> : risks.length === 0 ? (
+          <p className="api-loading">No open risks recorded for this project.</p>
+        ) : <>
+          <div className="project-facts">
+            {risksByLevel.critical > 0 && <span><small>Critical</small><span className="status-badge at_risk">{risksByLevel.critical}</span></span>}
+            {risksByLevel.high > 0 && <span><small>High</small><span className="status-badge in_progress">{risksByLevel.high}</span></span>}
+            {risksByLevel.medium > 0 && <span><small>Medium</small><span className="status-badge planning">{risksByLevel.medium}</span></span>}
+            {risksByLevel.low > 0 && <span><small>Low</small><span className="status-badge completed">{risksByLevel.low}</span></span>}
+          </div>
+          <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Risk</th><th>Category</th><th>Level</th><th>Score</th><th>Status</th><th>Due</th></tr></thead><tbody>
+            {topRisks.map((r) => <tr key={r.id}>
+              <td>{r.title}</td>
+              <td>{r.category.replaceAll('_', ' ')}</td>
+              <td><span className={`status-badge ${r.risk_level === 'critical' ? 'at_risk' : r.risk_level === 'high' ? 'in_progress' : r.risk_level === 'medium' ? 'planning' : 'completed'}`}>{r.risk_level}</span></td>
+              <td>{r.risk_score}</td>
+              <td>{r.status.replaceAll('_', ' ')}</td>
+              <td>{r.due_date || '—'}</td>
+            </tr>)}
+          </tbody></table></div>
+          {risks.length > 5 && <p className="api-loading">Showing top 5 of {risks.length} open risks. View all in Issues &amp; Risks.</p>}
+        </>}
+      </section>
+    )}
+
+    {/* Sites section */}
     <section aria-labelledby="project-sites-title" className="projects-directory">
-      <div className="panel-heading"><div><span className="eyebrow">PROJECT WORK AREAS</span><h3 id="project-sites-title">Sites</h3></div>{canManage && <button className="button-primary" onClick={() => { setEditingSite(null); setShowSiteForm((open) => !open); setSiteNotice('') }} type="button">{showSiteForm ? 'Close form' : 'Add site'}</button>}</div>
+      <div className="panel-heading">
+        <div><span className="eyebrow">PROJECT WORK AREAS</span><h3 id="project-sites-title">Sites</h3></div>
+        {canManage && <button className="button-primary" onClick={() => { setEditingSite(null); setShowSiteForm((o) => !o); setSiteNotice('') }} type="button">{showSiteForm ? 'Close form' : 'Add site'}</button>}
+      </div>
       {siteNotice && <div className="api-notice" role="status">{siteNotice}</div>}
       {showSiteForm && canManage && <form className="api-form" onSubmit={saveSite}>
         <div className="api-form-grid">
           <label>Site name<input key={`site-name-${editingSite?.id ?? 'new'}`} name="name" required maxLength={200} defaultValue={editingSite?.name ?? ''} /></label>
           <label>Site code<input key={`site-code-${editingSite?.id ?? 'new'}`} name="code" required maxLength={50} defaultValue={editingSite?.code ?? ''} /></label>
           <label className="api-form-wide">Location description<input key={`site-location-${editingSite?.id ?? 'new'}`} name="location" maxLength={255} defaultValue={editingSite?.location ?? ''} /></label>
-          <label className="api-form-wide">Description<textarea key={`site-description-${editingSite?.id ?? 'new'}`} name="description" rows={2} defaultValue={editingSite?.description ?? ''} /></label>
+          <label className="api-form-wide">Description<textarea key={`site-desc-${editingSite?.id ?? 'new'}`} name="description" rows={2} defaultValue={editingSite?.description ?? ''} /></label>
         </div>
-        <div className="api-form-actions"><button className="button-secondary" onClick={() => { setShowSiteForm(false); setEditingSite(null) }} type="button">Cancel</button><button className="button-primary" disabled={siteSaving} type="submit">{siteSaving ? 'Saving…' : editingSite ? 'Save site' : 'Create site'}</button></div>
+        <div className="api-form-actions">
+          <button className="button-secondary" onClick={() => { setShowSiteForm(false); setEditingSite(null) }} type="button">Cancel</button>
+          <button className="button-primary" disabled={siteSaving} type="submit">{siteSaving ? 'Saving…' : editingSite ? 'Save site' : 'Create site'}</button>
+        </div>
       </form>}
       {siteLoading ? <p className="api-loading">Loading sites…</p> : sites.length ? <>
-        <label className="filter-control">Selected site<select aria-label="Select project site" onChange={(event) => setSelectedSiteId(event.target.value)} value={selectedSiteId}><option value="">Select a site</option>{sites.map((site) => <option disabled={site.status === 'inactive'} key={site.id} value={site.id}>{site.code} · {site.name}{site.status === 'inactive' ? ' (inactive)' : ''}</option>)}</select></label>
+        <label className="filter-control">Selected site
+          <select aria-label="Select project site" onChange={(e) => setSelectedSiteId(e.target.value)} value={selectedSiteId}>
+            <option value="">Select a site</option>
+            {sites.map((s) => <option disabled={s.status === 'inactive'} key={s.id} value={s.id}>{s.code} · {s.name}{s.status === 'inactive' ? ' (inactive)' : ''}</option>)}
+          </select>
+        </label>
         {selectedSite && <div className="project-facts"><span><small>Site</small>{selectedSite.name}</span><span><small>Code</small>{selectedSite.code}</span><span><small>Status</small>{selectedSite.status}</span><span><small>Location</small>{selectedSite.location || 'Not set'}</span></div>}
-        <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Site</th><th>Location</th><th>Status</th><th>Updated</th>{canManage && <th>Actions</th>}</tr></thead><tbody>{sites.map((site) => <tr key={site.id}>
-          <td><button className="project-link" onClick={() => setSelectedSiteId(site.id)} type="button">{site.name}</button><div className="project-meta">{site.code}</div></td><td>{site.location || '—'}</td><td><span className={`status-badge ${site.status}`}>{site.status}</span></td><td>{new Date(site.updated_at).toLocaleDateString()}</td>
-          {canManage && <td><div className="row-actions"><button className="text-button" onClick={() => { setEditingSite(site); setShowSiteForm(true); setSiteNotice('') }} type="button">Edit</button><button className="text-button" onClick={() => void toggleSiteStatus(site)} type="button">{site.status === 'active' ? 'Deactivate' : 'Reactivate'}</button></div></td>}
-        </tr>)}</tbody></table></div>
+        <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Site</th><th>Location</th><th>Status</th><th>Updated</th>{canManage && <th>Actions</th>}</tr></thead><tbody>
+          {sites.map((s) => <tr key={s.id}>
+            <td><button className="project-link" onClick={() => setSelectedSiteId(s.id)} type="button">{s.name}</button><div className="project-meta">{s.code}</div></td>
+            <td>{s.location || '—'}</td>
+            <td><span className={`status-badge ${s.status}`}>{s.status}</span></td>
+            <td>{new Date(s.updated_at).toLocaleDateString()}</td>
+            {canManage && <td><div className="row-actions">
+              <button className="text-button" onClick={() => { setEditingSite(s); setShowSiteForm(true); setSiteNotice('') }} type="button">Edit</button>
+              <button className="text-button" onClick={() => void toggleSiteStatus(s)} type="button">{s.status === 'active' ? 'Deactivate' : 'Reactivate'}</button>
+            </div></td>}
+          </tr>)}
+        </tbody></table></div>
       </> : <EmptyState description={canManage ? 'Add verified work areas to this project. Existing project records remain available without a site assignment.' : 'No sites have been configured for this project yet.'} icon="site" title="No sites configured" />}
     </section>
   </section>

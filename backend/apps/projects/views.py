@@ -18,7 +18,7 @@ from apps.audit.services import record_model_change
 from apps.audit.permissions import filter_audit_logs_for_user
 from config.api.pagination import StandardResultsSetPagination
 from config.api.responses import api_response
-from .progress import calculate_task_progress
+from .progress import calculate_task_progress, calculate_project_progress
 
 from .models import (
     Development,
@@ -1277,33 +1277,22 @@ class ProjectViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["get"], url_path="progress")
     def progress(self, request: Request, pk=None) -> Response:
         project = self.get_object()
-        project_summary = calculate_task_progress(
-            project.tasks.all()
-        )
-        work_packages = []
-        for work_package in project.work_packages.filter(is_active=True).order_by(
-            "sequence",
-            "name",
-        ):
-            package_summary = calculate_task_progress(
-                work_package.tasks.all()
-            )
-            work_packages.append(
-                {
-                    "id": str(work_package.pk),
-                    "name": work_package.name,
-                    "code": work_package.code,
-                    "status": work_package.status,
-                    **package_summary,
-                }
-            )
-
+        project_data = calculate_project_progress(project)
         milestones = project.milestones.filter(is_active=True)
         payload = {
             "project_id": str(project.pk),
             "project_status": project.status,
-            **project_summary,
-            "work_packages": work_packages,
+            "schedule_condition": project_data["schedule_condition"],
+            "claimed_progress_percent": project_data["claimed_progress_percent"],
+            "progress_percent": project_data["progress_percent"],       # compat alias
+            "weighted_progress_percent": project_data["weighted_progress_percent"],
+            "weights_configured": project_data["weights_configured"],
+            "has_reviewed_evidence": project_data["has_reviewed_evidence"],
+            "task_count": project_data["task_count"],
+            "completed_task_count": project_data["completed_task_count"],
+            "in_progress_task_count": project_data["in_progress_task_count"],
+            "blocked_task_count": project_data["blocked_task_count"],
+            "work_packages": project_data["work_packages"],
             "milestone_count": milestones.count(),
             "achieved_milestone_count": milestones.filter(
                 status="achieved"
@@ -1374,6 +1363,7 @@ class ProjectViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=["get"], url_path="schedule")
     def schedule(self, request: Request, pk=None) -> Response:
         project = self.get_object()
+        from .progress import schedule_condition_for_project
         work_packages = [
             {
                 "id": str(item.pk),
@@ -1384,6 +1374,7 @@ class ProjectViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
                 "start_date": item.start_date,
                 "planned_completion_date": item.planned_completion_date,
                 "parent_id": str(item.parent_id) if item.parent_id else None,
+                "weight": str(item.weight) if item.weight is not None else None,
             }
             for item in project.work_packages.all()
         ]
@@ -1400,6 +1391,8 @@ class ProjectViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
                 "planned_completion_date": item.planned_completion_date,
                 "actual_completion_date": item.actual_completion_date,
                 "progress_percent": item.progress_percent,
+                "planned_quantity": str(item.planned_quantity) if item.planned_quantity is not None else None,
+                "planned_unit": item.planned_unit,
             }
             for item in project.tasks.select_related("work_package")
         ]
@@ -1432,6 +1425,7 @@ class ProjectViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
         ]
         payload = {
             "project_id": str(project.pk),
+            "schedule_condition": schedule_condition_for_project(project),
             "work_packages": work_packages,
             "tasks": tasks,
             "milestones": milestones,

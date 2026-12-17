@@ -308,6 +308,18 @@ class WorkPackage(models.Model):
         default=0,
         validators=[MinValueValidator(0)],
     )
+    weight = models.DecimalField(
+        max_digits=7,
+        decimal_places=4,
+        null=True,
+        blank=True,
+        help_text=(
+            "Optional contribution weight for weighted project-progress rollup. "
+            "Weights are normalised across all packages in the project; they do not "
+            "need to sum to any particular total. When any package has no weight the "
+            "rollup falls back to an unweighted average."
+        ),
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -391,6 +403,23 @@ class Task(models.Model):
     planned_completion_date = models.DateField(null=True, blank=True)
     actual_completion_date = models.DateField(null=True, blank=True)
     progress_percent = models.PositiveSmallIntegerField(default=0)
+    planned_quantity = models.DecimalField(
+        max_digits=14,
+        decimal_places=3,
+        null=True,
+        blank=True,
+        help_text=(
+            "Optional measurable scope target (e.g. 200 for 200 metres of road). "
+            "When set alongside planned_unit, reviewed progress can be derived from "
+            "approved site-report activity quantities rather than a manually typed "
+            "percentage."
+        ),
+    )
+    planned_unit = models.CharField(
+        max_length=50,
+        blank=True,
+        help_text="Unit matching planned_quantity (e.g. 'm', 'm³', 'bags', 'sections').",
+    )
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -413,6 +442,13 @@ class Task(models.Model):
             models.CheckConstraint(
                 condition=models.Q(progress_percent__lte=100),
                 name="task_progress_percent_lte_100",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(planned_quantity__isnull=True)
+                    | models.Q(planned_quantity__gt=0)
+                ),
+                name="task_planned_quantity_positive_when_set",
             ),
             models.CheckConstraint(
                 condition=(

@@ -44,6 +44,27 @@ class DocumentPermission(BasePermission):
         if request.user.is_superuser:
             return True
 
+        from apps.investor_relations.access import (
+            is_investor_account,
+        )
+        investor_account = is_investor_account(request.user)
+        if investor_account:
+            action_name = getattr(view, "action", "list")
+            if action_name in {"create", "update", "partial_update", "destroy"}:
+                return False
+            if action_name == "versions" and request.method != "GET":
+                return False
+            if action_name == "list":
+                from apps.investor_relations.access import active_grants_for_user
+                from apps.investor_relations.models import InvestorRelationshipGrant
+
+                return active_grants_for_user(
+                    request.user,
+                    category=InvestorRelationshipGrant.ContentCategory.DOCUMENTS,
+                ).exists()
+            document = view.get_queryset().filter(pk=view.kwargs.get("pk")).first()
+            return document is not None
+
         action_name = getattr(view, "action", "list")
         if action_name == "list":
             return document_role_assignments(request.user).exists()
@@ -225,14 +246,23 @@ class DocumentViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = Document.objects.select_related(
             "project",
+            "project__development_phase__development",
             "project__organization",
             "category",
             "work_package",
             "task",
             "created_by",
         )
-        if self.request.user.is_superuser:
+        from apps.investor_relations.access import (
+            is_investor_account,
+        )
+        if is_investor_account(self.request.user):
+            from apps.investor_relations.services import investor_document_ids
+
+            queryset = queryset.filter(pk__in=investor_document_ids(self.request.user))
+        elif self.request.user.is_superuser:
             allowed_projects = Project.objects.all()
+            queryset = queryset.filter(project_id__in=allowed_projects.values("pk"))
         else:
             visible_projects = filter_projects_for_permission(
                 Project.objects.all(),
@@ -245,7 +275,7 @@ class DocumentViewSet(viewsets.ModelViewSet):
                 "documents-manage",
             )
             allowed_projects = visible_projects | managed_projects
-        queryset = queryset.filter(project_id__in=allowed_projects.values("pk"))
+            queryset = queryset.filter(project_id__in=allowed_projects.values("pk"))
 
         project_id = self.request.query_params.get("project")
         category_id = self.request.query_params.get("category")
@@ -254,6 +284,16 @@ class DocumentViewSet(viewsets.ModelViewSet):
         if category_id:
             queryset = queryset.filter(category_id=category_id)
         return queryset
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+    def retrieve(self, request, *args, **kwargs):
+        response = super().retrieve(request, *args, **kwargs)
+        response["Cache-Control"] = "private, no-store"
+        return response
 
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
@@ -334,14 +374,24 @@ class DocumentViewSet(viewsets.ModelViewSet):
     def versions(self, request, pk=None):
         document = self.get_object()
         if request.method == "GET":
-            serializer = DocumentVersionSerializer(
-                document.versions.all(),
-                many=True,
-            )
-            return api_response(
+            versions = document.versions.all()
+            from apps.investor_relations.access import is_investor_account
+
+            if is_investor_account(request.user):
+                from apps.investor_relations.services import investor_document_version_ids
+
+                visible_version_ids = investor_document_version_ids(
+                    request.user,
+                    document=document,
+                )
+                versions = document.versions.filter(pk__in=visible_version_ids)
+            serializer = DocumentVersionSerializer(versions, many=True)
+            response = api_response(
                 serializer.data,
                 message="Document versions loaded.",
             )
+            response["Cache-Control"] = "private, no-store"
+            return response
 
         serializer = DocumentVersionUploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -374,6 +424,16 @@ class DocumentViewSet(viewsets.ModelViewSet):
         version = document.versions.filter(pk=version_id).first()
         if version is None:
             raise NotFound("Document version not found.")
+        from apps.investor_relations.access import is_investor_account
+
+        if is_investor_account(request.user):
+            from apps.investor_relations.services import investor_document_version_ids
+
+            if version.pk not in investor_document_version_ids(
+                request.user,
+                document=document,
+            ):
+                raise NotFound("Document version not found.")
         try:
             file_handle = default_storage.open(version.storage_name, "rb")
         except FileNotFoundError as error:

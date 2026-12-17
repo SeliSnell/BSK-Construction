@@ -642,6 +642,20 @@ button:disabled {
 .document-version-row span { color: var(--text-muted); font-size: 11px; }
 .document-version-upload { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; }
 .document-version-upload label { display: grid; gap: 6px; color: var(--text-secondary); font-size: 11px; font-weight: 600; }
+.investor-document-disclosure-queue { padding: 20px; margin-bottom: 16px; }
+.investor-document-disclosure-list { display: grid; gap: 10px; }
+.investor-document-disclosure { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel-bg); }
+.investor-document-disclosure h3 { margin: 4px 0; color: var(--text-primary); font-size: 14px; }
+.investor-document-disclosure p, .investor-document-disclosure small { color: var(--text-muted); font-size: 11px; line-height: 1.5; }
+.investor-document-disclosure p { margin: 3px 0; }
+.investor-document-disclosure-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.investor-document-request { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel-bg-raised); }
+.investor-document-request > div strong { display: block; margin-top: 4px; color: var(--text-primary); font-size: 12px; }
+.investor-document-request p { margin: 5px 0 0; color: var(--text-muted); font-size: 11px; }
+.investor-document-request fieldset { display: flex; flex-wrap: wrap; gap: 8px 14px; padding: 10px; border: 1px solid var(--line); border-radius: 7px; }
+.investor-document-request legend { padding: 0 5px; color: var(--text-secondary); font-size: 11px; }
+.investor-document-request fieldset label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 11px; }
+.investor-document-request fieldset input { accent-color: var(--accent); }
 .reports-controls, .reports-results { padding: 20px; margin-bottom: 16px; }
 .reports-control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
 .reports-control-grid .filter-control { align-items: stretch; flex-direction: column; gap: 6px; color: var(--text-secondary); font-weight: 600; }
@@ -812,6 +826,24 @@ button:disabled {
 
 .schedule-summary strong {
   font-size: 20px;
+}
+
+/* Schedule condition labels */
+.schedule-condition-at_risk  { color: var(--red); font-weight: 600; }
+.schedule-condition-delayed  { color: #f0742a; font-weight: 600; }
+.schedule-condition-on_track { color: var(--green); font-weight: 600; }
+.schedule-condition-unknown  { color: var(--text-muted); }
+
+/* Overdue task row highlight */
+.overdue-cell { color: var(--red); font-weight: 600; }
+.schedule-row.overdue { border-color: rgba(220, 80, 70, 0.4); background: rgba(220, 80, 70, 0.04); }
+.schedule-row.overdue .schedule-date { color: var(--red); font-weight: 600; }
+
+/* Schedule condition banner on project detail */
+.schedule-condition-banner {
+  background: rgba(229, 174, 88, 0.08);
+  border-color: rgba(229, 174, 88, 0.35);
+  color: #e5ae58;
 }
 
 .schedule-list {
@@ -1745,6 +1777,23 @@ button:disabled {
 }
 
 @media (max-width: 960px) {
+  .site-page,
+  .site-page .projects-directory,
+  .site-page .table-scroll {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .site-page .table-scroll {
+    width: 100%;
+  }
+
+  .site-page .panel-heading-actions {
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
   .schedule-summary {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1984,6 +2033,219 @@ button:disabled {
   .page-footer {
     flex-direction: column;
     gap: 5px;
+  }
+}
+
+.investor-announcements-management .page-heading {
+  align-items: flex-start;
+  margin-bottom: 18px;
+}
+
+.workspace-header-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid rgb(216 166 89 / 28%);
+  border-radius: 9px;
+  background: rgb(216 166 89 / 7%);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.investor-announcement-form .panel-header,
+.investor-announcement-queue .panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.investor-announcement-form .panel-header h2,
+.investor-announcement-queue .panel-header h2 {
+  margin: 4px 0 0;
+  font-size: 17px;
+}
+
+.form-guidance {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.investor-announcement-form > .form-guidance {
+  margin: 0 0 16px;
+}
+
+.investor-announcement-title input,
+.investor-announcement-body textarea {
+  font: inherit;
+}
+
+.investor-audience-picker {
+  margin: 17px 0 0;
+  padding: 13px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+}
+
+.investor-audience-picker legend {
+  padding: 0 6px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.investor-audience-picker > .form-guidance {
+  margin: 2px 0;
+}
+
+.investor-audience-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.investor-audience-option {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: var(--panel-bg-raised);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+
+.investor-audience-option input {
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+
+.investor-audience-option span,
+.investor-audience-option strong,
+.investor-audience-option small {
+  display: block;
+  min-width: 0;
+}
+
+.investor-audience-option strong {
+  overflow: hidden;
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.investor-audience-option small {
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.investor-announcement-form-actions {
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.investor-announcement-records {
+  display: grid;
+  gap: 10px;
+}
+
+.investor-announcement-record {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 18px;
+  padding: 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: var(--panel-bg-raised);
+}
+
+.investor-announcement-record h3 {
+  margin: 9px 0 6px;
+  font-size: 14px;
+}
+
+.investor-announcement-record p {
+  margin: 0 0 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.investor-announcement-record small {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.investor-announcement-record .investor-update-meta {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.investor-announcement-record .investor-update-meta > span:not(.status-badge) {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+.investor-review-note {
+  margin-top: 10px !important;
+  padding-left: 9px;
+  border-left: 2px solid var(--accent);
+  color: var(--text-secondary) !important;
+}
+
+.investor-announcement-actions {
+  display: flex;
+  max-width: 190px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.investor-announcement-actions .button-primary,
+.investor-announcement-actions .button-secondary {
+  min-height: 34px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.investor-announcement-card {
+  border-top: 2px solid var(--accent);
+}
+
+@media (max-width: 760px) {
+  .investor-announcements-management .page-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .investor-announcement-record {
+    grid-template-columns: 1fr;
+  }
+
+  .investor-announcement-actions {
+    max-width: none;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 520px) {
+  .investor-audience-options {
+    grid-template-columns: 1fr;
+  }
+
+  .investor-announcement-form-actions {
+    align-items: flex-start;
+    flex-direction: column;
   }
 }
 
@@ -2839,6 +3101,29 @@ button:disabled {
     gap: 12px;
   }
 
+  .site-page .panel-heading-actions,
+  .site-page .panel-heading-actions .filter-control {
+    width: 100%;
+  }
+
+  .site-page .panel-heading-actions {
+    flex-direction: column;
+    align-items: stretch;
+    flex-wrap: nowrap;
+    max-width: 100%;
+  }
+
+  .site-page .panel-heading-actions .filter-control {
+    min-width: 0;
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .site-page .panel-heading-actions .filter-control select,
+  .site-page .panel-heading-actions button {
+    width: 100%;
+  }
+
   .site-page .project-table.site-report-table {
     min-width: 0;
     border-collapse: separate;
@@ -3193,5 +3478,940 @@ button:disabled {
 
   .finance-approval-actions .review-controls {
     width: 100%;
+  }
+}
+
+/* Investor workspace */
+.investor-loading {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  align-content: center;
+  gap: 18px;
+  color: var(--text-secondary);
+  background:
+    radial-gradient(circle at 50% 38%, rgb(232 169 75 / 8%), transparent 22%),
+    var(--app-bg);
+}
+
+.investor-loading p {
+  margin: 0;
+  font-size: 13px;
+}
+
+.investor-shell {
+  min-height: 100vh;
+  background:
+    radial-gradient(circle at 84% 5%, rgb(82 125 148 / 9%), transparent 24rem),
+    var(--app-bg);
+}
+
+.investor-sidebar {
+  position: fixed;
+  z-index: 20;
+  inset: 0 auto 0 0;
+  display: flex;
+  width: 246px;
+  flex-direction: column;
+  border-right: 1px solid #26343d;
+  background:
+    linear-gradient(145deg, rgb(232 169 75 / 4%), transparent 32%),
+    #10161b;
+}
+
+.investor-brand {
+  border-bottom: 1px solid rgb(255 255 255 / 6%);
+}
+
+.investor-brand div:last-child span {
+  color: #a98b5d;
+}
+
+.investor-navigation {
+  padding: 22px 13px;
+}
+
+.investor-navigation .navigation-item {
+  width: 100%;
+  margin: 2px 0;
+}
+
+.investor-main {
+  min-width: 0;
+  margin-left: 246px;
+}
+
+.investor-topbar {
+  position: sticky;
+  z-index: 10;
+  top: 0;
+  display: flex;
+  height: 70px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 34px;
+  border-bottom: 1px solid rgb(255 255 255 / 6%);
+  background: rgb(16 21 27 / 92%);
+  backdrop-filter: blur(18px);
+}
+
+.investor-topbar > div,
+.investor-secure {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.investor-topbar strong {
+  color: var(--text-primary);
+}
+
+.investor-secure {
+  color: var(--text-secondary);
+}
+
+.investor-secure > span,
+.investor-live > span {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 12px rgb(99 196 155 / 45%);
+}
+
+.investor-content {
+  width: min(1180px, calc(100% - 68px));
+  margin: 0 auto;
+  padding: 34px 0 24px;
+}
+
+.investor-hero {
+  position: relative;
+  min-height: 210px;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 38px 42px;
+  border: 1px solid #34434a;
+  border-radius: 14px;
+  background:
+    linear-gradient(100deg, rgb(20 29 35 / 96%) 15%, rgb(20 29 35 / 74%) 60%, rgb(232 169 75 / 9%)),
+    radial-gradient(circle at 85% 20%, rgb(102 144 164 / 20%), transparent 15rem);
+  box-shadow: 0 18px 45px rgb(0 0 0 / 12%);
+}
+
+.investor-hero h1 {
+  margin: 8px 0 8px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(30px, 4vw, 46px);
+  font-weight: 500;
+  letter-spacing: -0.035em;
+}
+
+.investor-hero p {
+  max-width: 560px;
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.7;
+}
+
+.investor-hero-mark {
+  position: relative;
+  width: 210px;
+  height: 150px;
+  flex: 0 0 auto;
+  margin-right: 10px;
+  opacity: 0.75;
+}
+
+.investor-hero-mark::after {
+  position: absolute;
+  right: 5px;
+  bottom: 18px;
+  left: 5px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(232 169 75 / 65%), transparent);
+  content: "";
+}
+
+.tower {
+  position: absolute;
+  bottom: 19px;
+  width: 48px;
+  border: 1px solid rgb(232 169 75 / 45%);
+  background:
+    repeating-linear-gradient(90deg, transparent 0 10px, rgb(232 169 75 / 13%) 10px 11px),
+    linear-gradient(180deg, rgb(232 169 75 / 12%), rgb(232 169 75 / 3%));
+}
+
+.tower-one { left: 24px; height: 78px; }
+.tower-two { left: 78px; height: 118px; }
+.tower-three { left: 132px; height: 94px; }
+
+.investor-kpis {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+
+.investor-kpis article {
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: linear-gradient(145deg, var(--panel-bg-raised), var(--panel-bg));
+}
+
+.investor-kpis article > span,
+.investor-kpis article small {
+  display: block;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.investor-kpis strong {
+  display: block;
+  margin: 5px 0 2px;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 30px;
+  font-weight: 500;
+}
+
+.investor-kpis article small {
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.investor-section {
+  margin-top: 14px;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgb(23 31 39 / 82%);
+}
+
+.investor-section-heading,
+.investor-subheading,
+.investor-project-detail-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.investor-section-heading {
+  margin-bottom: 18px;
+}
+
+.investor-section-heading h2 {
+  margin: 5px 0 0;
+  font-size: 18px;
+}
+
+.investor-live,
+.investor-record-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.relationship-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.relationship-card {
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-bg-raised);
+}
+
+.relationship-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.relationship-icon,
+.project-symbol,
+.document-icon,
+.milestone-state {
+  display: inline-grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border: 1px solid rgb(232 169 75 / 25%);
+  border-radius: 8px;
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.relationship-status {
+  color: var(--green);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.relationship-card h3 {
+  overflow: hidden;
+  margin: 16px 0 4px;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.relationship-card p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.relationship-meta {
+  display: grid;
+  gap: 7px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.relationship-meta span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.investor-project-layout {
+  display: grid;
+  grid-template-columns: 260px minmax(0, 1fr);
+  gap: 14px;
+}
+
+.investor-project-list {
+  display: grid;
+  align-content: start;
+  gap: 7px;
+}
+
+.investor-project-item {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) 16px;
+  align-items: center;
+  gap: 10px;
+  min-height: 68px;
+  padding: 9px 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.investor-project-item:hover,
+.investor-project-item.active {
+  border-color: #536c77;
+  background: rgb(112 174 232 / 5%);
+}
+
+.investor-project-item.active {
+  box-shadow: inset 3px 0 var(--accent);
+}
+
+.investor-project-item > span:nth-child(2) {
+  min-width: 0;
+}
+
+.investor-project-item strong,
+.investor-project-item small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.investor-project-item small {
+  margin-top: 4px;
+  color: var(--text-muted);
+  text-transform: capitalize;
+}
+
+.investor-project-detail {
+  min-height: 220px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-bg-raised);
+}
+
+.investor-project-detail h3 {
+  margin: 5px 0 0;
+  font-size: 20px;
+}
+
+.investor-project-detail > p {
+  max-width: 720px;
+  color: var(--text-secondary);
+  line-height: 1.65;
+}
+
+.investor-location {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.investor-milestones {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.investor-subheading {
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.investor-subheading small {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.investor-verified-progress {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.investor-progress-list {
+  display: grid;
+  gap: 8px;
+}
+
+.investor-progress-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(80px, 120px) 36px;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: rgb(255 255 255 / 2%);
+}
+
+.investor-progress-copy strong,
+.investor-progress-copy span {
+  display: block;
+}
+
+.investor-progress-copy span {
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.investor-progress-track {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.investor-progress-track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--green);
+}
+
+.investor-progress-percent {
+  color: var(--green);
+  font-size: 12px;
+  text-align: right;
+}
+
+.investor-milestone-list {
+  display: grid;
+  gap: 7px;
+}
+
+.investor-milestone {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgb(255 255 255 / 2%);
+}
+
+.investor-milestone strong,
+.investor-milestone small {
+  display: block;
+}
+
+.investor-milestone small,
+.milestone-status {
+  margin-top: 3px;
+  color: var(--text-muted);
+  font-size: 10px;
+  text-transform: capitalize;
+}
+
+.milestone-state {
+  width: 32px;
+  height: 32px;
+}
+
+.milestone-state.achieved {
+  border-color: rgb(99 196 155 / 25%);
+  color: var(--green);
+  background: rgb(99 196 155 / 8%);
+}
+
+.investor-document-list {
+  display: grid;
+  gap: 8px;
+}
+
+.investor-document {
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: var(--panel-bg-raised);
+}
+
+.investor-document-heading {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 36px minmax(0, 1fr) auto 16px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.investor-document-heading strong,
+.investor-document-heading small {
+  display: block;
+}
+
+.investor-document-heading small {
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.document-version {
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.investor-document-versions {
+  border-top: 1px solid var(--line-soft);
+}
+
+.investor-document-versions > div {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px 8px 60px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.investor-document-versions > div:first-child {
+  border-top: 0;
+}
+
+.investor-document-versions strong,
+.investor-document-versions small {
+  display: block;
+  font-size: 10px;
+}
+
+.investor-document-versions small {
+  margin-top: 3px;
+  color: var(--text-muted);
+}
+
+.investor-notification-list,
+.investor-update-list {
+  display: grid;
+  gap: 10px;
+}
+
+.investor-notification {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: var(--panel-bg-raised);
+}
+
+.investor-notification.unread {
+  border-left: 3px solid var(--accent);
+}
+
+.investor-notice-dot {
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.investor-notification strong,
+.investor-notification small {
+  display: block;
+}
+
+.investor-notification p {
+  margin: 4px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.investor-notification small,
+.investor-update-meta {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.investor-update-card {
+  padding: 16px;
+  border: 1px solid var(--line-soft);
+  border-radius: 9px;
+  background: var(--panel-bg-raised);
+}
+
+.investor-update-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.investor-update-meta span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.investor-update-card h3 {
+  margin: 12px 0 7px;
+  font-size: 15px;
+}
+
+.investor-update-card p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.investor-empty {
+  display: grid;
+  min-height: 180px;
+  place-items: center;
+  align-content: center;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.investor-empty h3 {
+  margin: 10px 0 4px;
+  color: var(--text-primary);
+  font-size: 14px;
+}
+
+.investor-empty p {
+  margin: 0;
+  font-size: 11px;
+}
+
+.investor-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  margin-top: 24px;
+  padding: 18px 4px 4px;
+  border-top: 1px solid var(--line-soft);
+  color: var(--text-muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 960px) {
+  .investor-sidebar {
+    width: 82px;
+  }
+
+  .investor-brand {
+    justify-content: center;
+    padding: 0;
+  }
+
+  .investor-brand > div:last-child,
+  .investor-navigation .navigation-item span,
+  .investor-navigation .navigation-label,
+  .investor-sidebar .account-copy,
+  .investor-sidebar .sign-out-button {
+    display: none;
+  }
+
+  .investor-navigation {
+    padding: 22px 14px;
+  }
+
+  .investor-navigation .navigation-item {
+    justify-content: center;
+  }
+
+  .investor-sidebar .account-card {
+    justify-content: center;
+  }
+
+  .investor-main {
+    margin-left: 82px;
+  }
+
+  .relationship-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .investor-sidebar {
+    position: fixed;
+    inset: auto 0 0 0;
+    width: auto;
+    height: 64px;
+    border-top: 1px solid var(--line);
+    border-right: 0;
+  }
+
+  .investor-sidebar .brand,
+  .investor-sidebar .sidebar-bottom {
+    display: none;
+  }
+
+  .investor-navigation {
+    display: grid;
+    height: 64px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 4px;
+    padding: 7px 10px;
+  }
+
+  .investor-navigation .navigation-item {
+    height: 50px;
+    margin: 0;
+  }
+
+  .investor-main {
+    margin-left: 0;
+  }
+
+  .investor-topbar {
+    height: 58px;
+    padding: 0 18px;
+  }
+
+  .investor-content {
+    width: calc(100% - 28px);
+    padding: 18px 0 84px;
+  }
+
+  .investor-hero {
+    min-height: 190px;
+    padding: 28px 24px;
+  }
+
+  .investor-hero-mark {
+    display: none;
+  }
+
+  .investor-kpis,
+  .relationship-grid,
+  .investor-project-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .investor-project-layout {
+    gap: 10px;
+  }
+
+  .investor-project-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .investor-footer {
+    display: grid;
+  }
+}
+
+@media (max-width: 480px) {
+  .investor-topbar > div span,
+  .investor-topbar > div svg,
+  .investor-secure {
+    display: none;
+  }
+
+  .investor-content {
+    width: calc(100% - 20px);
+  }
+
+  .investor-hero {
+    padding: 24px 18px;
+  }
+
+  .investor-hero h1 {
+    font-size: 28px;
+  }
+
+  .investor-kpis {
+    gap: 8px;
+  }
+
+  .investor-kpis article {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+
+  .investor-kpis article small {
+    grid-column: 1 / -1;
+  }
+
+  .investor-kpis strong {
+    margin: 0;
+  }
+
+  .investor-section {
+    padding: 16px 12px;
+  }
+
+  .investor-project-list {
+    grid-template-columns: 1fr;
+  }
+
+  .investor-project-detail-heading {
+    align-items: flex-start;
+  }
+
+  .investor-milestone {
+    grid-template-columns: 32px minmax(0, 1fr);
+  }
+
+  .investor-progress-item {
+    grid-template-columns: minmax(0, 1fr) 36px;
+  }
+
+  .investor-progress-track {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .investor-notification {
+    align-items: flex-start;
+  }
+
+  .investor-update-meta {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .milestone-status {
+    display: none;
+  }
+
+  .investor-document-heading {
+    grid-template-columns: 36px minmax(0, 1fr) auto;
+  }
+
+  .investor-document-heading > svg {
+    display: none;
+  }
+
+  .investor-document-versions > div {
+    padding-left: 12px;
+  }
+
+  .investor-document-disclosure {
+    grid-template-columns: 1fr;
+  }
+
+  .investor-document-disclosure-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 560px) {
+  .site-page .panel-heading {
+    min-width: 0;
+  }
+
+  .site-page .panel-heading-actions {
+    display: flex;
+    width: 100%;
+    max-width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .site-page .panel-heading-actions .record-count,
+  .site-page .panel-heading-actions .filter-control,
+  .site-page .panel-heading-actions .filter-control select,
+  .site-page .panel-heading-actions button {
+    width: 100%;
+  }
+
+  .site-page .panel-heading-actions .filter-control {
+    min-width: 0;
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .table-scroll {
+    max-width: 100%;
+  }
+
+  .investor-project-list {
+    grid-template-columns: 1fr;
+  }
+
+  .investor-update-meta {
+    align-items: flex-start;
   }
 }

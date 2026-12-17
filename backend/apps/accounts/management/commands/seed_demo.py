@@ -14,6 +14,13 @@ from apps.accounts.models import Role, RoleAssignment
 from apps.contractors.models import Contract, ContractorProgressSubmission
 from apps.documents.models import Document, DocumentCategory
 from apps.documents.services import create_document_version
+from apps.investor_relations.models import (
+    InvestorAudienceGroup,
+    InvestorRelationship,
+    InvestorRelationshipGrant,
+    InvestorUpdate,
+    InvestorUpdateApproverAssignment,
+)
 from apps.finance.models import (
     ApprovalDefinition,
     BudgetCategory,
@@ -47,23 +54,27 @@ from apps.projects.models import (
     ProjectCategory,
     ProjectContractor,
     ProjectTeamMember,
+    Site,
     Task,
     TaskDependency,
     WorkPackage,
 )
 from apps.site_operations.models import (
     AttendanceRecord,
+    EquipmentCustody,
+    EquipmentUsage,
     MaterialConsumption,
     SiteReport,
     SiteReportAttachment,
     SiteReportActivity,
+    SiteObservation,
     WorkforceDeployment,
 )
 from apps.workforce.models import Worker
 from config.file_storage import store_uploaded_file
 
 
-DEMO_PASSWORD = "Demo-Access-2026"
+DEMO_PASSWORD = "Ocho252Ocho"
 
 
 def synthetic_demo_png():
@@ -299,6 +310,25 @@ class Command(BaseCommand):
                 defaults={"role_title": "Demo Project Manager", "status": "active", "start_date": today - timedelta(days=90)},
             )
 
+        sites_by_project = {}
+        for project_code, project in projects.items():
+            sites_by_project[project_code] = {}
+            for site_key, site_code, site_name, location in (
+                ("north", "north-yard", "North Yard", "North construction work area"),
+                ("south", "south-yard", "South Yard", "South construction work area"),
+            ):
+                site, _ = Site.objects.update_or_create(
+                    project=project,
+                    code=site_code,
+                    defaults={
+                        "name": site_name,
+                        "description": "Synthetic demo work area for EVO site workflows.",
+                        "location": location,
+                        "status": Site.Status.ACTIVE,
+                    },
+                )
+                sites_by_project[project_code][site_key] = site
+
         Issue.objects.update_or_create(
             project=projects["DEMO-RD-001"],
             title="Demo supplier delivery coordination",
@@ -458,11 +488,13 @@ class Command(BaseCommand):
                 },
             )
 
-        for index, project in enumerate(projects.values()):
+        reports_by_project = {}
+        for index, (project_code, project) in enumerate(projects.items()):
             report_statuses = ("approved", "submitted", "draft")
             report_status = report_statuses[index % len(report_statuses)]
             report, _ = SiteReport.objects.update_or_create(
                 project=project,
+                site=sites_by_project[project_code]["north"],
                 report_type="daily",
                 report_date=today - timedelta(days=index),
                 defaults={
@@ -481,11 +513,15 @@ class Command(BaseCommand):
                     "reviewed_at": timezone.now() if report_status == "approved" else None,
                 },
             )
+            reports_by_project[project_code] = report
+            work_package = project.work_packages.filter(sequence=2).first()
+            task = work_package.tasks.filter(is_active=True).first() if work_package else None
             SiteReportActivity.objects.update_or_create(
                 report=report,
                 sequence=1,
                 defaults={
-                    "work_package": project.work_packages.first(),
+                    "work_package": work_package,
+                    "task": task,
                     "description": "Demo field activity",
                     "work_completed": "Preparatory and in-progress work completed.",
                     "work_in_progress": "Ongoing construction activity.",
@@ -493,11 +529,100 @@ class Command(BaseCommand):
                     "unit": "lot",
                 },
             )
+            SiteObservation.objects.update_or_create(
+                report=report,
+                title="Demo work-area safety observation",
+                defaults={
+                    "category": SiteObservation.Category.SAFETY,
+                    "severity": SiteObservation.Severity.MEDIUM,
+                    "status": SiteObservation.Status.OPEN,
+                    "description": "Synthetic safety observation linked to the demo daily report.",
+                    "location": sites_by_project[project_code]["north"].name,
+                    "reported_by": users["site-engineer-supervisor"],
+                },
+            )
+            EquipmentUsage.objects.update_or_create(
+                project=project,
+                report=report,
+                equipment_name="Demo Excavator",
+                defaults={
+                    "equipment_identifier": f"DEMO-EXC-{index + 1:03}",
+                    "usage_date": report.report_date,
+                    "hours_used": Decimal("3.50"),
+                    "operator": users["site-engineer-supervisor"],
+                    "notes": "Synthetic equipment-use record for the EVO field report.",
+                    "recorded_by": users["site-engineer-supervisor"],
+                },
+            )
             if report_status == "draft":
                 ensure_demo_site_report_attachment(
                     report,
                     users["site-engineer-supervisor"],
                 )
+
+        road_project = projects["DEMO-RD-001"]
+        road_north_report = reports_by_project["DEMO-RD-001"]
+        south_report, _ = SiteReport.objects.update_or_create(
+            project=road_project,
+            site=sites_by_project["DEMO-RD-001"]["south"],
+            report_type=SiteReport.ReportType.DAILY,
+            report_date=road_north_report.report_date,
+            defaults={
+                "weather": "Clear, 30 degrees C",
+                "work_summary": "Synthetic South Yard report for same-day Site comparison.",
+                "work_in_progress": "Site preparation and drainage work are progressing.",
+                "challenges": "No confirmed operational challenge.",
+                "delays": "",
+                "safety_observations": "PPE checks completed.",
+                "quality_observations": "Inspection evidence is pending.",
+                "supervisor_comment": "",
+                "status": SiteReport.Status.DRAFT,
+                "submitted_by": users["site-engineer-supervisor"],
+                "submitted_at": None,
+                "reviewed_by": None,
+                "reviewed_at": None,
+            },
+        )
+        south_work_package = road_project.work_packages.filter(sequence=2).first()
+        SiteReportActivity.objects.update_or_create(
+            report=south_report,
+            sequence=1,
+            defaults={
+                "work_package": south_work_package,
+                "task": south_work_package.tasks.filter(is_active=True).first()
+                if south_work_package
+                else None,
+                "description": "Demo South Yard activity",
+                "work_completed": "Preparatory work recorded for the South Yard.",
+                "work_in_progress": "",
+                "quantity": Decimal("1.00"),
+                "unit": "lot",
+            },
+        )
+
+        # Keep one explicit project-level record to demonstrate the supported
+        # legacy/unassigned state without assigning it an invented work area.
+        SiteReport.objects.update_or_create(
+            project=projects["DEMO-COM-001"],
+            site=None,
+            report_type=SiteReport.ReportType.DAILY,
+            report_date=today - timedelta(days=30),
+            defaults={
+                "weather": "Synthetic historical conditions",
+                "work_summary": "Synthetic legacy report without a Site assignment.",
+                "work_in_progress": "Historical project-level record.",
+                "challenges": "",
+                "delays": "",
+                "safety_observations": "",
+                "quality_observations": "",
+                "supervisor_comment": "Legacy/unassigned continuity example.",
+                "status": SiteReport.Status.APPROVED,
+                "submitted_by": users["site-engineer-supervisor"],
+                "submitted_at": timezone.now(),
+                "reviewed_by": users["project-manager"],
+                "reviewed_at": timezone.now(),
+            },
+        )
 
         ApprovalDefinition.objects.filter(
             organization=organization,
@@ -647,6 +772,7 @@ class Command(BaseCommand):
                 code=f"{project_code}-SITE",
                 defaults={
                     "project": project,
+                    "site": sites_by_project[project_code]["north"],
                     "name": f"{project.name} Site Store",
                     "location_type": StockLocation.LocationType.SITE,
                     "address": "Synthetic project stock location.",
@@ -669,6 +795,7 @@ class Command(BaseCommand):
                 requested_by=engineer,
                 purpose=purpose,
                 defaults={
+                    "site": sites_by_project["DEMO-RD-001"]["north"],
                     "need_by": today + timedelta(days=7),
                     "priority": MaterialRequest.Priority.HIGH,
                     "status": status,
@@ -678,6 +805,9 @@ class Command(BaseCommand):
                     "reviewer_comment": "Approved for synthetic workflow demonstration." if reviewed else "",
                 },
             )
+            if material_request.site_id != sites_by_project["DEMO-RD-001"]["north"].pk:
+                material_request.site = sites_by_project["DEMO-RD-001"]["north"]
+                material_request.save(update_fields=("site", "updated_at"))
             request_line, _ = MaterialRequestLine.objects.get_or_create(
                 request=material_request,
                 material=material,
@@ -808,6 +938,7 @@ class Command(BaseCommand):
         if allocation is None:
             allocation = create_material_allocation(
                 project=road_project,
+                site=sites_by_project["DEMO-RD-001"]["north"],
                 material=cement,
                 source_location=warehouse,
                 destination_location=project_locations["DEMO-RD-001"],
@@ -816,33 +947,56 @@ class Command(BaseCommand):
                 actor=procurement_user,
                 notes=allocation_notes,
             )
+        elif allocation.site_id != sites_by_project["DEMO-RD-001"]["north"].pk:
+            allocation.site = sites_by_project["DEMO-RD-001"]["north"]
+            allocation.save(update_fields=("site",))
 
-        consumption_date = today - timedelta(days=1)
         consumption_notes = "Synthetic cement consumption for road foundation work."
-        consumption, created = MaterialConsumption.objects.get_or_create(
+        site_consumption_notes = "Synthetic report-linked cement use for North Yard."
+        report_consumption = MaterialConsumption.objects.filter(
             allocation=allocation,
-            consumption_date=consumption_date,
-            notes=consumption_notes,
-            defaults={
-                "project": road_project,
-                "material_name": cement.name,
-                "material_identifier": cement.code,
-                "quantity": Decimal("5.000"),
-                "unit": cement.unit_of_measure,
-                "recorded_by": engineer,
-            },
-        )
-        if created:
-            consumption.stock_movement = consume_material_allocation(
+            notes=site_consumption_notes,
+        ).first()
+        if report_consumption is None:
+            # Adopt the original synthetic consumption when upgrading a demo
+            # database. Reusing its stock movement avoids consuming the same
+            # fixed allocation a second time.
+            report_consumption = MaterialConsumption.objects.filter(
                 allocation=allocation,
-                quantity=consumption.quantity,
-                actor=engineer,
-                reference=f"consumption:{consumption.pk}",
-                notes=consumption.notes,
+                notes=consumption_notes,
+            ).first()
+        if report_consumption is None:
+            report_consumption = MaterialConsumption.objects.create(
+                allocation=allocation,
+                project=road_project,
+                site=sites_by_project["DEMO-RD-001"]["north"],
+                report=road_north_report,
+                consumption_date=road_north_report.report_date,
+                material_name=cement.name,
+                material_identifier=cement.code,
+                quantity=Decimal("5.000"),
+                unit=cement.unit_of_measure,
+                notes=site_consumption_notes,
+                recorded_by=engineer,
             )
-            consumption.save(update_fields=("stock_movement", "updated_at"))
+            report_consumption.stock_movement = consume_material_allocation(
+                allocation=allocation,
+                quantity=report_consumption.quantity,
+                actor=engineer,
+                reference=f"consumption:{report_consumption.pk}",
+                notes=site_consumption_notes,
+            )
+            report_consumption.save(update_fields=("stock_movement", "updated_at"))
+        else:
+            report_consumption.report = road_north_report
+            report_consumption.site = sites_by_project["DEMO-RD-001"]["north"]
+            report_consumption.consumption_date = road_north_report.report_date
+            report_consumption.notes = site_consumption_notes
+            report_consumption.save(
+                update_fields=("report", "site", "consumption_date", "notes", "updated_at")
+            )
 
-        for index, project in enumerate(projects.values(), start=1):
+        for index, (project_code, project) in enumerate(projects.items(), start=1):
             worker, _ = Worker.objects.update_or_create(
                 organization=organization,
                 employee_id=f"DEMO-WKR-{index:03}",
@@ -859,14 +1013,16 @@ class Command(BaseCommand):
                     "notes": "Synthetic visualization worker.",
                 },
             )
-            deployment_date = today - timedelta(days=1)
+            report = reports_by_project[project_code]
+            deployment_date = report.report_date
             deployment, _ = WorkforceDeployment.objects.update_or_create(
                 project=project,
                 worker=worker,
                 deployment_date=deployment_date,
                 defaults={
                     "user": None,
-                    "report": None,
+                    "site": sites_by_project[project_code]["north"],
+                    "report": report,
                     "role_title": worker.job_title,
                     "shift": "Day",
                     "notes": "Synthetic crew deployment for visualization.",
@@ -874,9 +1030,9 @@ class Command(BaseCommand):
             )
             AttendanceRecord.objects.update_or_create(
                 deployment=deployment,
-                report=None,
                 attendance_date=deployment_date,
                 defaults={
+                    "report": report,
                     "status": AttendanceRecord.Status.PRESENT,
                     "check_in": time(7, 30),
                     "check_out": time(16, 0),
@@ -885,6 +1041,20 @@ class Command(BaseCommand):
                     "recorded_by": users["project-manager"],
                 },
             )
+            if project_code == "DEMO-RD-001" and not EquipmentCustody.objects.filter(
+                project=project,
+                equipment_identifier="DEMO-GEN-001",
+            ).exists():
+                EquipmentCustody.objects.create(
+                    project=project,
+                    site=sites_by_project[project_code]["north"],
+                    equipment_name="Demo Portable Generator",
+                    equipment_identifier="DEMO-GEN-001",
+                    issued_to_worker=worker,
+                    issued_by=users["project-manager"],
+                    condition_out="Synthetic demo equipment issued in good condition.",
+                    issue_notes="Open custody record for EVO equipment return testing.",
+                )
             contractor, _ = Contractor.objects.update_or_create(
                 organization=organization,
                 code=f"DEMO-CON-{index:03}",
@@ -1005,11 +1175,201 @@ class Command(BaseCommand):
             },
         )
 
+        # ------------------------------------------------------------------ #
+        # Investor demo data (EVO layer)                                     #
+        # ------------------------------------------------------------------ #
+
+        # demo.investor — project-level financier for the road project
+        investor_user, created = get_user_model().objects.update_or_create(
+            username="demo.investor",
+            defaults={
+                "email": "demo.investor@demo.bsk.local",
+                "first_name": "Demo",
+                "last_name": "Investor",
+                "is_active": True,
+            },
+        )
+        investor_user.set_password(password)
+        investor_user.save()
+
+        # demo.investor2 — development-level relationship (Phase 1) for isolation testing
+        investor2_user, created2 = get_user_model().objects.update_or_create(
+            username="demo.investor2",
+            defaults={
+                "email": "demo.investor2@demo.bsk.local",
+                "first_name": "Demo",
+                "last_name": "Investor Two",
+                "is_active": True,
+            },
+        )
+        investor2_user.set_password(password)
+        investor2_user.save()
+
+        road_project = projects["DEMO-RD-001"]
+        phase1_development = developments["demo-phase-one"]
+
+        # Investor 1 — project-scoped relationship on DEMO-RD-001
+        investor_rel, _ = InvestorRelationship.objects.update_or_create(
+            organization=organization,
+            account_user=investor_user,
+            name="Demo Road Project Investment",
+            defaults={
+                "relationship_type": InvestorRelationship.RelationshipType.PROJECT_FINANCIER,
+                "scope": InvestorRelationship.Scope.PROJECT,
+                "project": road_project,
+                "development": None,
+                "property_reference": "",
+                "status": InvestorRelationship.Status.ACTIVE,
+                "notes": "Synthetic investor relationship for UAT demonstration.",
+                "created_by": users["executive-management"],
+            },
+        )
+
+        # Grants for investor 1 — approved updates, milestones, announcements, documents
+        for category in (
+            InvestorRelationshipGrant.ContentCategory.APPROVED_UPDATES,
+            InvestorRelationshipGrant.ContentCategory.MILESTONES,
+            InvestorRelationshipGrant.ContentCategory.ANNOUNCEMENTS,
+            InvestorRelationshipGrant.ContentCategory.DOCUMENTS,
+        ):
+            InvestorRelationshipGrant.objects.update_or_create(
+                relationship=investor_rel,
+                content_category=category,
+                defaults={
+                    "status": InvestorRelationshipGrant.Status.ACTIVE,
+                    "granted_by": users["executive-management"],
+                },
+            )
+
+        # Investor 2 — development-scoped relationship (for isolation testing)
+        investor2_rel, _ = InvestorRelationship.objects.update_or_create(
+            organization=organization,
+            account_user=investor2_user,
+            name="Demo Phase 1 Development Interest",
+            defaults={
+                "relationship_type": InvestorRelationship.RelationshipType.DEVELOPMENT_LEVEL,
+                "scope": InvestorRelationship.Scope.DEVELOPMENT,
+                "development": phase1_development,
+                "project": None,
+                "property_reference": "",
+                "status": InvestorRelationship.Status.ACTIVE,
+                "notes": "Synthetic development-level relationship for isolation UAT.",
+                "created_by": users["executive-management"],
+            },
+        )
+        # Grants for investor 2 — approved updates only
+        InvestorRelationshipGrant.objects.update_or_create(
+            relationship=investor2_rel,
+            content_category=InvestorRelationshipGrant.ContentCategory.APPROVED_UPDATES,
+            defaults={
+                "status": InvestorRelationshipGrant.Status.ACTIVE,
+                "granted_by": users["executive-management"],
+            },
+        )
+
+        # Audience group containing both relationships
+        demo_group, _ = InvestorAudienceGroup.objects.update_or_create(
+            organization=organization,
+            name="Demo Road Project Partners",
+            defaults={
+                "description": "Synthetic audience group for UAT audience-selection demonstration.",
+                "created_by": users["executive-management"],
+            },
+        )
+        demo_group.relationships.set([investor_rel])
+
+        # Approver assignment — executive can approve investor updates for the road project
+        InvestorUpdateApproverAssignment.objects.update_or_create(
+            organization=organization,
+            user=users["executive-management"],
+            project=road_project,
+            defaults={
+                "development": None,
+                "is_active": True,
+                "assigned_by": users["executive-management"],
+            },
+        )
+
+        # Published investor update — road project progress
+        existing_update = InvestorUpdate.objects.filter(
+            organization=organization,
+            project=road_project,
+            title="Demo Road Project — Progress Update",
+            status=InvestorUpdate.Status.PUBLISHED,
+        ).first()
+        if existing_update is None:
+            published_update = InvestorUpdate(
+                organization=organization,
+                project=road_project,
+                content_type=InvestorUpdate.ContentType.UPDATE,
+                title="Demo Road Project — Progress Update",
+                body=(
+                    "The Demo Internal Road Network project has completed the approved site "
+                    "preparation phase. Core construction work is currently in progress, with "
+                    "the team focused on drainage installation and road base preparation. "
+                    "The next milestone review is scheduled within the coming weeks.\n\n"
+                    "This is a synthetic progress update created for UAT demonstration purposes only."
+                ),
+                status=InvestorUpdate.Status.PUBLISHED,
+                revision_number=1,
+                author=users["project-manager"],
+                submitted_at=timezone.now(),
+                reviewed_by=users["executive-management"],
+                reviewed_at=timezone.now(),
+                published_by=users["executive-management"],
+                published_at=timezone.now(),
+            )
+            published_update.save()
+            published_update.audience_relationships.set([investor_rel])
+            published_update.published_recipients.set([investor_rel])
+        else:
+            published_update = existing_update
+            published_update.audience_relationships.set([investor_rel])
+            published_update.published_recipients.set([investor_rel])
+
+        # Published announcement — general BSK City update
+        existing_announcement = InvestorUpdate.objects.filter(
+            organization=organization,
+            project=road_project,
+            title="BSK City Demo — Welcome Announcement",
+            status=InvestorUpdate.Status.PUBLISHED,
+        ).first()
+        if existing_announcement is None:
+            announcement = InvestorUpdate(
+                organization=organization,
+                project=road_project,
+                content_type=InvestorUpdate.ContentType.ANNOUNCEMENT,
+                title="BSK City Demo — Welcome Announcement",
+                body=(
+                    "Welcome to the BSK City investor portal. This is a synthetic announcement "
+                    "created to demonstrate the investor communication workflow. "
+                    "Real announcements will be published here once verified by BSK management."
+                ),
+                status=InvestorUpdate.Status.PUBLISHED,
+                revision_number=1,
+                author=users["project-manager"],
+                submitted_at=timezone.now(),
+                reviewed_by=users["executive-management"],
+                reviewed_at=timezone.now(),
+                published_by=users["executive-management"],
+                published_at=timezone.now(),
+            )
+            announcement.save()
+            announcement.audience_relationships.set([investor_rel])
+            announcement.published_recipients.set([investor_rel])
+        else:
+            announcement = existing_announcement
+            announcement.audience_relationships.set([investor_rel])
+            announcement.published_recipients.set([investor_rel])
+
+        # ------------------------------------------------------------------ #
+
         self.stdout.write(self.style.SUCCESS(
             "Demo data ready. Sign in with one of these synthetic accounts:"
         ))
         self.stdout.write("Organization: BSK City Demo Workspace")
         self.stdout.write(f"Password for all demo accounts: {password}")
+        self.stdout.write("Demo EVO Sites: North Yard and South Yard in each demo project")
         for username in (
             "demo.executive",
             "demo.manager",
@@ -1017,5 +1377,7 @@ class Command(BaseCommand):
             "demo.procurement",
             "demo.finance",
             "demo.contractor",
+            "demo.investor    (project financier — DEMO-RD-001)",
+            "demo.investor2   (development-level — Phase 1, isolation testing)",
         ):
             self.stdout.write(f"- {username}")

@@ -1,0 +1,7 @@
+1. sure go ahead.
+2. seed the data..
+3.yes please
+4. development manager work for me
+
+lets create a EVO-case-test.md file, there we will put all the walkthrough scenerios from top to down.
+also make it so that is will be like a task checklist we check off after we verify the case is solid. let me know you get this.

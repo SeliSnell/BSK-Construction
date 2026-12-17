@@ -15,10 +15,12 @@ import { GovernancePage } from './components/GovernancePage'
 import { DocumentsPage } from './components/DocumentsPage'
 import { ReportsPage } from './components/ReportsPage'
 import { ApprovalsPage } from './components/ApprovalsPage'
+import { InvestorWorkspace } from './components/InvestorWorkspace'
+import { InvestorAnnouncementsPage } from './components/InvestorAnnouncementsPage'
 
 type NavigationItem = { id: string; label: string; icon: IconName; permissions: string[] }
 type NavigationGroup = { label: string; items: NavigationItem[] }
-type ProjectSummary = { id: string; name: string; code: string; status: string; priority: string; approved_budget: string; planned_completion_date: string | null; updated_at: string }
+type ProjectSummary = { id: string; name: string; code: string; development_phase: string; status: string; priority: string; approved_budget: string; planned_completion_date: string | null; updated_at: string }
 
 const ACTIVE_ORGANIZATION_KEY = 'bsk-active-organization'
 
@@ -38,9 +40,10 @@ const navigationGroups: NavigationGroup[] = [
     { id: 'inventory', label: 'Inventory', icon: 'inventory', permissions: ['inventory-view', 'inventory-manage'] },
     { id: 'finance', label: 'Finance', icon: 'finance', permissions: ['finance-view', 'finance-manage', 'payments-submit', 'payments-approve', 'budgets-approve', 'approvals-review', 'approvals-configure'] },
     { id: 'issues', label: 'Issues & Risks', icon: 'issues', permissions: ['issues-view', 'issues-manage', 'quality-view', 'quality-manage'] },
-    { id: 'documents', label: 'Documents', icon: 'documents', permissions: ['documents-view', 'documents-manage'] },
+    { id: 'documents', label: 'Documents', icon: 'documents', permissions: ['documents-view', 'documents-manage', 'investor-relations-view', 'investor-relations-manage'] },
   ] },
   { label: 'MANAGEMENT', items: [
+    { id: 'investor-content', label: 'Investor Content', icon: 'reports', permissions: ['investor-relations-view', 'investor-relations-manage'] },
     { id: 'reports', label: 'Reports', icon: 'reports', permissions: ['reports-view'] },
     { id: 'approvals', label: 'Approvals', icon: 'approvals', permissions: ['approvals-review', 'approvals-configure', 'budgets-approve', 'payments-approve', 'purchase-requests-approve', 'procurement-manage'] },
     { id: 'administration', label: 'Administration', icon: 'administration', permissions: ['users-manage', 'roles-manage', 'organizations-manage'] },
@@ -63,6 +66,8 @@ function App() {
   const [projects, setProjects] = useState<ProjectSummary[]>([])
   const [projectScopeId, setProjectScopeId] = useState('')
   const [workspaceError, setWorkspaceError] = useState('')
+  const [investorMode, setInvestorMode] = useState(false)
+  const [investorModeLoading, setInvestorModeLoading] = useState(true)
 
   const loadUser = useCallback(async () => {
     try {
@@ -100,6 +105,27 @@ function App() {
     return () => window.removeEventListener('bsk-session-expired', handleSessionExpired)
   }, [])
 
+  /* oxlint-disable react/set-state-in-effect -- Investor detection follows authentication and role resolution. */
+  useEffect(() => {
+    if (!user) {
+      setInvestorMode(false)
+      setInvestorModeLoading(false)
+      return
+    }
+    if (user.role_assignments.length > 0) {
+      setInvestorMode(false)
+      setInvestorModeLoading(false)
+      return
+    }
+
+    setInvestorModeLoading(true)
+    apiRequest<{ relationships: unknown[] }>('/api/investor-relations/access/')
+      .then((result) => setInvestorMode(result.relationships.length > 0))
+      .catch(() => setInvestorMode(false))
+      .finally(() => setInvestorModeLoading(false))
+  }, [user])
+  /* oxlint-enable react/set-state-in-effect */
+
   const organizations = useMemo(() => {
     if (!user) return []
     const seen = new Map<string, string>()
@@ -134,11 +160,13 @@ function App() {
   }, [user, activeOrganizationId, permissions])
 
   const scopedProjects = useMemo(() => projectScopeId === activeOrganizationId && permissions.has('projects-view') ? projects : [], [projectScopeId, activeOrganizationId, permissions, projects])
-  const projectOptions = useMemo(() => scopedProjects.map(({ id, name, code, approved_budget }) => ({ id, name, code, approved_budget })), [scopedProjects])
+  const projectOptions = useMemo(() => scopedProjects.map(({ id, name, code, development_phase, approved_budget }) => ({ id, name, code, development_phase, approved_budget })), [scopedProjects])
   const projectsLoading = Boolean(user && permissions.has('projects-view') && projectScopeId !== activeOrganizationId)
 
   if (authLoading) return <main className="auth-loading">Connecting to BSK City…</main>
   if (!user) return <LoginPage onAuthenticated={() => { setAuthLoading(true); void loadUser() }} />
+  if (investorModeLoading) return <main className="investor-loading"><div className="brand-mark login-mark" aria-hidden="true"><span /><span /><span /></div><p>Preparing your investor workspace…</p></main>
+  if (investorMode) return <InvestorWorkspace user={user} onSignOut={() => { void signOut() }} />
 
   function navigateTo(page: string) {
     setActivePage(page); setIsSidebarOpen(false)
@@ -197,7 +225,7 @@ function App() {
             <p><strong>Synthetic demo workspace</strong><span>All projects, users, and operational records shown here are fictional visualization data, not verified BSK City operating records.</span></p>
           </div>}
           {page === 'Overview' ? <OverviewDashboard projects={scopedProjects} loading={projectsLoading} error={workspaceError} searchTerm={searchTerm} canPlan={canPlan} canViewSiteReports={canViewSiteReports} canViewFinance={['finance-view', 'finance-manage', 'budgets-approve', 'payments-approve'].some((p) => permissions.has(p))} canViewIssues={permissions.has('issues-view') || permissions.has('issues-manage')} organizationId={activeOrganizationId} onNavigate={navigateTo} /> : null}
-          {page === 'Projects' ? <ProjectsWorkspacePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} canManage={canManageProjects} canPlan={canPlan} canViewOrganizationHierarchy={canViewOrganizationHierarchy} searchTerm={searchTerm} /> : null}
+          {page === 'Projects' ? <ProjectsWorkspacePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} canManage={canManageProjects} canPlan={canPlan} canViewOrganizationHierarchy={canViewOrganizationHierarchy} canViewIssues={permissions.has('issues-view') || permissions.has('issues-manage')} searchTerm={searchTerm} /> : null}
           {page === 'Planning & Schedule' ? <PlanningPage key={activeOrganizationId} projects={projectOptions} canManage={permissions.has('planning-manage')} /> : null}
           {page === 'Site Operations' ? <SiteOperationsPage key={activeOrganizationId} projects={projectOptions} canSubmit={permissions.has('site-reports-submit')} canReview={permissions.has('site-reports-review')} canViewConsumption={permissions.has('materials-consumption-view') || permissions.has('materials-consumption-manage')} canManageConsumption={permissions.has('materials-consumption-manage')} canViewObservations={permissions.has('issues-view') || permissions.has('issues-manage') || permissions.has('quality-view') || permissions.has('quality-manage')} canManageObservations={permissions.has('issues-manage') || permissions.has('quality-manage')} canManageWorkforce={permissions.has('workforce-manage')} canRequestMaterials={permissions.has('materials-request')} canViewEquipment={permissions.has('equipment-view') || permissions.has('equipment-manage')} canManageEquipment={permissions.has('equipment-manage')} onNavigate={navigateTo} /> : null}
           {page === 'Workforce' ? <WorkforcePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} canManage={permissions.has('workforce-manage')} /> : null}
@@ -206,10 +234,11 @@ function App() {
           {page === 'Procurement' ? <ProcurementPage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} permissions={permissions} /> : null}
           {page === 'Finance' ? <FinancePage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} permissions={permissions} /> : null}
           {page === 'Issues & Risks' ? <GovernancePage key={activeOrganizationId} projects={projectOptions} permissions={permissions} /> : null}
-          {page === 'Documents' ? <DocumentsPage key={activeOrganizationId} projects={projectOptions} organizationId={activeOrganizationId} canManage={permissions.has('documents-manage')} /> : null}
+          {page === 'Documents' ? <DocumentsPage key={activeOrganizationId} projects={projectOptions} organizationId={activeOrganizationId} canViewDocuments={permissions.has('documents-view') || permissions.has('documents-manage')} canManageDocuments={permissions.has('documents-manage')} canManageDisclosures={permissions.has('investor-relations-view') || permissions.has('investor-relations-manage')} canRequestDisclosures={(permissions.has('documents-manage') || permissions.has('investor-relations-manage')) && (permissions.has('investor-relations-view') || permissions.has('investor-relations-manage'))} /> : null}
           {page === 'Reports' ? <ReportsPage key={activeOrganizationId} organizationId={activeOrganizationId} permissions={permissions} /> : null}
           {page === 'Approvals' ? <ApprovalsPage key={activeOrganizationId} organizationId={activeOrganizationId} projects={projectOptions} permissions={permissions} /> : null}
-          {!['Overview', 'Projects', 'Planning & Schedule', 'Site Operations', 'Workforce', 'Contractors', 'Inventory', 'Procurement', 'Finance', 'Issues & Risks', 'Documents', 'Reports', 'Approvals'].includes(page) && <section className="module-placeholder"><div className="placeholder-icon"><Icon name="layers" size={24} /></div><span className="eyebrow">WORKFLOW INTEGRATION PENDING</span><h1>{page}</h1><p>This module’s backend is available, but its operational screens are not connected yet.</p><button className="button-secondary" onClick={() => navigateTo('Overview')} type="button"><Icon name="overview" size={16} />Return to overview</button></section>}
+          {page === 'Investor Content' ? <InvestorAnnouncementsPage key={activeOrganizationId} organizationId={activeOrganizationId} organizationName={organizationName} projects={projectOptions} canManage={permissions.has('investor-relations-manage')} /> : null}
+          {!['Overview', 'Projects', 'Planning & Schedule', 'Site Operations', 'Workforce', 'Contractors', 'Inventory', 'Procurement', 'Finance', 'Issues & Risks', 'Documents', 'Reports', 'Approvals', 'Investor Content'].includes(page) && <section className="module-placeholder"><div className="placeholder-icon"><Icon name="layers" size={24} /></div><span className="eyebrow">WORKFLOW INTEGRATION PENDING</span><h1>{page}</h1><p>This module’s backend is available, but its operational screens are not connected yet.</p><button className="button-secondary" onClick={() => navigateTo('Overview')} type="button"><Icon name="overview" size={16} />Return to overview</button></section>}
           <footer className="page-footer"><span>BSK City Construction Operations</span><span>Signed in · {organizationName}</span></footer>
         </main>
       </div>

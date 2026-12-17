@@ -7,12 +7,22 @@ type Project = { id: string; code: string; name: string }
 type Package = { id: string; project: string; name: string; code: string; status: string; start_date: string | null; planned_completion_date: string | null }
 type Task = { id: string; project: string; work_package: string; name: string; code: string; status: string; priority: string; progress_percent: number; start_date: string | null; planned_completion_date: string | null }
 type Milestone = { id: string; project: string; work_package: string | null; name: string; code: string; status: string; target_date: string; achieved_date: string | null }
+type MilestoneDisclosure = {
+  id: string
+  milestone: string
+  status: 'draft' | 'published' | 'withdrawn'
+  has_approved_evidence: boolean
+  can_approve: boolean
+  can_withdraw: boolean
+  is_current: boolean
+}
 type Dependency = { id: string; predecessor: string; successor: string; dependency_type: string; lag_days: number }
 type Schedule = {
-  work_packages: { id: string; name: string; code: string; status: string; sequence: number; start_date: string | null; planned_completion_date: string | null }[]
-  tasks: { id: string; work_package_id: string; name: string; code: string; status: string; priority: string; sequence: number; start_date: string | null; planned_completion_date: string | null; progress_percent: number }[]
+  work_packages: { id: string; name: string; code: string; status: string; sequence: number; start_date: string | null; planned_completion_date: string | null; weight: string | null }[]
+  tasks: { id: string; work_package_id: string; name: string; code: string; status: string; priority: string; sequence: number; start_date: string | null; planned_completion_date: string | null; progress_percent: number; planned_quantity: string | null; planned_unit: string }[]
   milestones: { id: string; name: string; code: string; target_date: string; achieved_date: string | null; status: string }[]
   dependencies: { id: string; predecessor_id: string; successor_id: string; dependency_type: string; lag_days: number }[]
+  schedule_condition: 'on_track' | 'at_risk' | 'delayed' | null
 }
 type Tab = 'schedule' | 'packages' | 'tasks' | 'dependencies' | 'milestones'
 
@@ -20,6 +30,7 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
   const [packages, setPackages] = useState<Package[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [milestones, setMilestones] = useState<Milestone[]>([])
+  const [milestoneDisclosures, setMilestoneDisclosures] = useState<MilestoneDisclosure[]>([])
   const [dependencies, setDependencies] = useState<Dependency[]>([])
   const [schedule, setSchedule] = useState<Schedule | null>(null)
   const [selectedProjectId, setSelectedProjectId] = useState('')
@@ -37,23 +48,26 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
       const projectIds = projectScope.split(',').filter(Boolean)
       const rows = await Promise.all(projectIds.map(async (projectId) => {
         const query = `?project=${encodeURIComponent(projectId)}&page_size=200`
-        const [packageRows, taskRows, milestoneRows, dependencyRows] = await Promise.all([
+        const [packageRows, taskRows, milestoneRows, dependencyRows, disclosureRows] = await Promise.all([
           apiList<Package>(`/api/projects/work-packages/${query}`, signal),
           apiList<Task>(`/api/projects/tasks/${query}`, signal),
           apiList<Milestone>(`/api/projects/milestones/${query}`, signal),
           apiList<Dependency>(`/api/projects/task-dependencies/${query}`, signal),
+          apiList<MilestoneDisclosure>(`/api/investor-relations/management/milestone-disclosures/${query}`, signal),
         ])
         return {
           packages: unwrapList(packageRows),
           tasks: unwrapList(taskRows),
           milestones: unwrapList(milestoneRows),
           dependencies: unwrapList(dependencyRows),
+          disclosures: unwrapList(disclosureRows),
         }
       }))
       setPackages(rows.flatMap((item) => item.packages))
       setTasks(rows.flatMap((item) => item.tasks))
       setMilestones(rows.flatMap((item) => item.milestones))
       setDependencies(rows.flatMap((item) => item.dependencies))
+      setMilestoneDisclosures(rows.flatMap((item) => item.disclosures))
       setError('')
     } catch (cause) {
       if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(cause instanceof ApiError ? cause.message : 'Planning records could not be loaded.')
@@ -99,6 +113,50 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
       }
     } catch (cause) { setError(cause instanceof ApiError ? cause.message : 'Planning record could not be saved.') }
     finally { setSaving(false) }
+  }
+
+  async function requestMilestoneDisclosure(milestone: Milestone) {
+    setSaving(true); setError(''); setNotice('')
+    try {
+      await apiRequest('/api/investor-relations/management/milestone-disclosures/', {
+        method: 'POST',
+        body: JSON.stringify({ milestone: milestone.id }),
+      })
+      setNotice('Milestone sent for independent investor-disclosure approval.')
+      await reload()
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Milestone approval could not be requested.')
+    } finally { setSaving(false) }
+  }
+
+  async function approveMilestoneDisclosure(disclosure: MilestoneDisclosure) {
+    setSaving(true); setError(''); setNotice('')
+    try {
+      await apiRequest(`/api/investor-relations/management/milestone-disclosures/${disclosure.id}/approve/`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+      })
+      setNotice('Milestone approved for investor disclosure.')
+      await reload()
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Milestone approval could not be completed.')
+    } finally { setSaving(false) }
+  }
+
+  async function withdrawMilestoneDisclosure(disclosure: MilestoneDisclosure) {
+    const reason = window.prompt('Why is this milestone being withdrawn from investor disclosure?')
+    if (!reason?.trim()) return
+    setSaving(true); setError(''); setNotice('')
+    try {
+      await apiRequest(`/api/investor-relations/management/milestone-disclosures/${disclosure.id}/withdraw/`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      })
+      setNotice('Milestone withdrawn from investor disclosure.')
+      await reload()
+    } catch (cause) {
+      setError(cause instanceof ApiError ? cause.message : 'Milestone disclosure could not be withdrawn.')
+    } finally { setSaving(false) }
   }
 
   const projectName = (id: string) => projects.find((item) => item.id === id)?.name ?? 'Project'
@@ -158,6 +216,7 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
           <article><span>Tasks</span><strong>{schedule.tasks.length}</strong></article>
           <article><span>Dependencies</span><strong>{schedule.dependencies.length}</strong></article>
           <article><span>Milestones</span><strong>{schedule.milestones.length}</strong></article>
+          {schedule.schedule_condition && <article title="Schedule condition derived from milestone and task dates"><span>Schedule condition</span><strong className={`schedule-condition-${schedule.schedule_condition}`}>{schedule.schedule_condition.replaceAll('_', ' ')}</strong></article>}
         </div>
         <div className="schedule-list">
           {schedule.tasks.map((task) => {
@@ -165,7 +224,7 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
             const packageName = schedule.work_packages.find((item) => item.id === task.work_package_id)?.name ?? 'Work package'
             return <article className="schedule-row" key={task.id}>
               <div className="schedule-task"><span className="eyebrow">{packageName}</span><strong>{task.name}</strong><small>{task.code} · {task.status.replaceAll('_', ' ')}</small></div>
-              <div className="schedule-progress"><div className="progress-track"><span style={{ width: `${task.progress_percent}%` }} /></div><strong>{task.progress_percent}%</strong></div>
+              <div className="schedule-progress"><div className="progress-track"><span style={{ width: `${task.progress_percent}%` }} /></div><strong title="Claimed task progress — manually entered, not independently verified">{task.progress_percent}% <small className="metric-label-inline">claimed</small></strong></div>
               <div className="schedule-date"><Icon name="calendar" size={14} /><span>{task.planned_completion_date ? task.planned_completion_date : 'No target date'}</span></div>
               {dependency && <div className="schedule-dependency"><Icon name="chevron-right" size={13} /><span>{schedule.tasks.find((item) => item.id === dependency.predecessor_id)?.name ?? 'Predecessor'} · {dependency.dependency_type.replaceAll('_', ' ')}</span>{dependency.lag_days !== 0 && <small>{dependency.lag_days} day lag</small>}</div>}
             </article>
@@ -179,14 +238,52 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
       {loading ? <p className="api-loading">Loading planning records…</p> : <div className="table-scroll">
         <table className="project-table expanded"><thead>
           {tab === 'packages' ? <tr><th>Project</th><th>Package</th><th>Status</th><th>Start</th><th>Target completion</th></tr>
-            : tab === 'tasks' ? <tr><th>Project</th><th>Task</th><th>Work package</th><th>Priority</th><th>Progress</th><th>Status</th><th>Target</th></tr>
+            : tab === 'tasks' ? <tr><th>Project</th><th>Task</th><th>Work package</th><th>Priority</th><th title="Unweighted mean of manually entered task percentages — claimed, not independently verified">Progress (claimed)</th><th>Status</th><th>Target</th></tr>
             : tab === 'dependencies' ? <tr><th>Predecessor</th><th>Successor</th><th>Relationship</th><th>Lag</th></tr>
-            : <tr><th>Project</th><th>Milestone</th><th>Target date</th><th>Achieved</th><th>Status</th></tr>}
+            : <tr><th>Project</th><th>Milestone</th><th>Target date</th><th>Achieved</th><th>Status</th><th>Investor disclosure</th></tr>}
         </thead><tbody>
           {tab === 'packages' && packages.map((item) => <tr key={item.id}><td>{projectName(item.project)}</td><td>{item.name}<span className="project-meta">{item.code}</span></td><td>{item.status}</td><td>{item.start_date || '—'}</td><td>{item.planned_completion_date || '—'}</td></tr>)}
           {tab === 'tasks' && tasks.map((item) => <tr key={item.id}><td>{projectName(item.project)}</td><td>{item.name}<span className="project-meta">{item.code}</span></td><td>{packages.find((pkg) => pkg.id === item.work_package)?.name ?? 'Work package'}</td><td>{item.priority}</td><td>{item.progress_percent}%</td><td>{item.status.replaceAll('_', ' ')}</td><td>{item.planned_completion_date || '—'}</td></tr>)}
           {tab === 'dependencies' && dependencies.map((item) => <tr key={item.id}><td>{taskName(item.predecessor)}</td><td>{taskName(item.successor)}</td><td>{item.dependency_type.replaceAll('_', ' ')}</td><td>{item.lag_days} days</td></tr>)}
-          {tab === 'milestones' && milestones.map((item) => <tr key={item.id}><td>{projectName(item.project)}</td><td>{item.name}<span className="project-meta">{item.code}</span></td><td>{item.target_date}</td><td>{item.achieved_date || '—'}</td><td>{item.status}</td></tr>)}
+          {tab === 'milestones' && milestones.map((item) => {
+            const disclosure = milestoneDisclosures.find((row) => row.milestone === item.id)
+            return <tr key={item.id}>
+              <td>{projectName(item.project)}</td>
+              <td>{item.name}<span className="project-meta">{item.code}</span></td>
+              <td>{item.target_date}</td>
+              <td>{item.achieved_date || '—'}</td>
+              <td>{item.status}</td>
+              <td>
+                {!disclosure && canManage && item.status === 'achieved' && item.achieved_date
+                  ? <button className="text-button" disabled={saving} onClick={() => void requestMilestoneDisclosure(item)} type="button">Request approval</button>
+                  : null}
+                {!disclosure && (!canManage || item.status !== 'achieved' || !item.achieved_date)
+                  ? <span className="project-meta">Not submitted</span>
+                  : null}
+                {disclosure?.status === 'draft' && disclosure.can_approve
+                  ? <button className="text-button" disabled={saving} onClick={() => void approveMilestoneDisclosure(disclosure)} type="button">Approve for investors</button>
+                  : null}
+                {disclosure?.status === 'withdrawn' && disclosure.can_approve
+                  ? <button className="text-button" disabled={saving} onClick={() => void approveMilestoneDisclosure(disclosure)} type="button">Approve again</button>
+                  : null}
+                {disclosure?.status === 'draft' && !disclosure.can_approve
+                  ? <span className="project-meta">{disclosure.has_approved_evidence ? 'Awaiting independent approval' : 'Needs PM-approved evidence'}</span>
+                  : null}
+                {disclosure?.status === 'published' && disclosure.is_current
+                  ? <><span className="project-meta">Published to authorized investors</span>{disclosure.can_withdraw && <button className="text-button" disabled={saving} onClick={() => void withdrawMilestoneDisclosure(disclosure)} type="button">Withdraw</button>}</>
+                  : null}
+                {disclosure?.status === 'published' && !disclosure.is_current && disclosure.can_approve
+                  ? <button className="text-button" disabled={saving} onClick={() => void approveMilestoneDisclosure(disclosure)} type="button">Re-approve current record</button>
+                  : null}
+                {disclosure?.status === 'published' && !disclosure.is_current
+                  ? <span className="project-meta">{disclosure.has_approved_evidence ? 'Hidden until an assigned approver reviews the change' : 'Hidden until PM-approved evidence is restored'}</span>
+                  : null}
+                {disclosure?.status === 'withdrawn'
+                  ? <span className="project-meta">Withdrawn</span>
+                  : null}
+              </td>
+            </tr>
+          })}
         </tbody></table>
         {selectedRows === 0 && <EmptyState description="Planning data is scoped to projects you can access." icon="planning" title="No records in this section" />}
       </div>}

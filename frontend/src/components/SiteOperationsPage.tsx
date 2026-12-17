@@ -424,8 +424,8 @@ export function SiteOperationsPage({ projects, canSubmit, canReview, canViewCons
         </Fragment>)}</tbody>
       </table></div> : <EmptyState description={canSubmit ? 'Create a draft report to start tracking site activity.' : 'No reports are available in your assigned scope.'} icon="site" title="No site reports" />}
     </section>
-    {canViewConsumption && <MaterialConsumptionSection key={consumptionReport?.id ?? 'unfocused'} projects={projects} reports={reports} canManage={canManageConsumption} focusedReport={consumptionReport} />}
-    {canViewObservations && <SiteObservationsSection key={observationReport?.id ?? 'unfocused'} projects={projects} reports={reports} canManage={canManageObservations} focusedReport={observationReport} />}
+    {canViewConsumption && <MaterialConsumptionSection key={consumptionReport?.id ? `consumption-${consumptionReport.id}` : 'consumption-unfocused'} projects={projects} reports={reports} canManage={canManageConsumption} focusedReport={consumptionReport} />}
+    {canViewObservations && <SiteObservationsSection key={observationReport?.id ? `observation-${observationReport.id}` : 'observation-unfocused'} projects={projects} reports={reports} canManage={canManageObservations} focusedReport={observationReport} />}
   </div>
 }
 

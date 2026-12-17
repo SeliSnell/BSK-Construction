@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.quality.apps.QualityConfig",
     "apps.documents.apps.DocumentsConfig",
     "apps.reporting.apps.ReportingConfig",
+    "apps.investor_relations.apps.InvestorRelationsConfig",
 ]
 
 REST_FRAMEWORK = {

@@ -281,6 +281,7 @@ class WorkPackageSerializer(serializers.ModelSerializer):
             "start_date",
             "planned_completion_date",
             "approved_budget",
+            "weight",
             "is_active",
             "created_at",
             "updated_at",
@@ -337,6 +338,13 @@ class TaskSerializer(serializers.ModelSerializer):
         allow_null=True,
         required=False,
     )
+    reviewed_progress_percent = serializers.SerializerMethodField(
+        help_text=(
+            "Percentage derived from PM-accepted site-report activity quantities "
+            "against planned_quantity. Null when no accepted evidence exists or "
+            "when the task has no planned_quantity."
+        ),
+    )
 
     class Meta:
         model = Task
@@ -354,12 +362,27 @@ class TaskSerializer(serializers.ModelSerializer):
             "start_date",
             "planned_completion_date",
             "actual_completion_date",
+            # claimed progress (manually entered; formerly just 'progress_percent')
             "progress_percent",
+            # measurable scope
+            "planned_quantity",
+            "planned_unit",
+            # reviewed progress (read-only, derived from approved activities)
+            "reviewed_progress_percent",
             "is_active",
             "created_at",
             "updated_at",
         )
-        read_only_fields = ("id", "created_at", "updated_at")
+        read_only_fields = (
+            "id",
+            "reviewed_progress_percent",
+            "created_at",
+            "updated_at",
+        )
+
+    def get_reviewed_progress_percent(self, task):
+        from .progress import reviewed_progress_for_task
+        return reviewed_progress_for_task(task)
 
     def validate(self, attrs):
         project = attrs.get("project", getattr(self.instance, "project", None))
@@ -379,6 +402,23 @@ class TaskSerializer(serializers.ModelSerializer):
         if progress_percent < 0 or progress_percent > 100:
             raise serializers.ValidationError(
                 {"progress_percent": "Progress must be between 0 and 100."}
+            )
+
+        planned_quantity = attrs.get(
+            "planned_quantity",
+            getattr(self.instance, "planned_quantity", None),
+        )
+        planned_unit = attrs.get(
+            "planned_unit",
+            getattr(self.instance, "planned_unit", ""),
+        )
+        if planned_quantity is not None and planned_quantity <= 0:
+            raise serializers.ValidationError(
+                {"planned_quantity": "Planned quantity must be greater than zero."}
+            )
+        if planned_quantity is not None and not planned_unit:
+            raise serializers.ValidationError(
+                {"planned_unit": "A unit is required when planned_quantity is set."}
             )
 
         assigned_to = attrs.get(

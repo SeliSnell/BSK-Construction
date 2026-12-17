@@ -70,6 +70,11 @@ class ExecutiveSummaryView(APIView):
 
     def get(self, request: Request) -> None:
         user = request.user
+        from apps.investor_relations.access import is_investor_account
+        if is_investor_account(user):
+            raise PermissionDenied(
+                "Investor accounts cannot access internal management reports."
+            )
         organization_id = request.query_params.get("organization")
 
         # --- Projects scope ---
@@ -117,7 +122,6 @@ class ExecutiveSummaryView(APIView):
         total_tasks = task_agg["total"]
         completed_tasks = task_agg["completed"]
         overdue_tasks = task_agg["overdue"]
-
         # --- Upcoming milestones (next 30 days) ---
         today = tz.now().date()
         in_30 = today + timedelta(days=30)
@@ -332,7 +336,16 @@ class ExecutiveSummaryView(APIView):
                     "total": total_tasks,
                     "completed": completed_tasks,
                     "overdue": overdue_tasks,
+                    # Labelled explicitly so callers know what this number represents.
+                    # Formula: unweighted arithmetic mean of Task.progress_percent
+                    # across all active tasks in scope. This is a manually-entered
+                    # claimed value, not independently verified construction progress.
                     "overall_progress_percent": round(float(task_agg["overall_progress"]), 1) if task_agg["overall_progress"] is not None else None,
+                    "progress_metric_label": "Claimed task progress (unweighted average)",
+                    "progress_metric_note": (
+                        "Unweighted mean of manually entered task percentages. "
+                        "Does not represent independently verified physical construction progress."
+                    ),
                 } if can_planning else None,
                 "projects_awaiting_approval": approval_projects,
                 "upcoming_milestones": upcoming_milestones,

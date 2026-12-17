@@ -73,6 +73,10 @@ class DocumentSerializer(serializers.ModelSerializer):
         queryset=DocumentCategory.objects.all(),
     )
     category_name = serializers.CharField(source="category.name", read_only=True)
+    project_development_id = serializers.UUIDField(
+        source="project.development_phase.development_id",
+        read_only=True,
+    )
     work_package = serializers.PrimaryKeyRelatedField(
         queryset=WorkPackage.objects.filter(is_active=True),
         allow_null=True,
@@ -90,6 +94,7 @@ class DocumentSerializer(serializers.ModelSerializer):
         fields = (
             "id",
             "project",
+            "project_development_id",
             "category",
             "category_name",
             "work_package",
