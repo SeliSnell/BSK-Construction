@@ -16,6 +16,15 @@ DEBUG = os.environ.get("DJANGO_DEBUG", "true").lower() in {"1", "true", "yes"}
 ALLOW_PUBLIC_SIGNUP = os.environ.get(
     "ALLOW_PUBLIC_SIGNUP", "false"
 ).lower() in {"1", "true", "yes"}
+ALLOW_PUBLIC_SIGNUP_TESTING = os.environ.get(
+    "DJANGO_ALLOW_PUBLIC_SIGNUP_TESTING", "false"
+).lower() in {"1", "true", "yes"}
+if not DEBUG and ALLOW_PUBLIC_SIGNUP and ALLOW_PUBLIC_SIGNUP_TESTING:
+    warnings.warn(
+        "Public self-registration testing mode is enabled; disable it before real production use.",
+        RuntimeWarning,
+        stacklevel=1,
+    )
 ALLOWED_HOSTS = [
     host.strip()
     for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",")
@@ -292,6 +301,7 @@ validate_deployment_security(
     debug=DEBUG,
     secret_key=SECRET_KEY,
     allow_public_signup=ALLOW_PUBLIC_SIGNUP,
+    allow_public_signup_testing=ALLOW_PUBLIC_SIGNUP_TESTING,
     database_password=(
         DATABASES["default"].get("PASSWORD", "") if DB_ENGINE == "postgresql" else ""
     ),

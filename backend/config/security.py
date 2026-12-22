@@ -10,6 +10,7 @@ def validate_deployment_security(
     database_password: str,
     allowed_hosts: list[str],
     cache_url: str,
+    allow_public_signup_testing: bool = False,
 ) -> None:
     """Fail closed on local-only settings when Django debug mode is disabled."""
     if debug:
@@ -23,7 +24,7 @@ def validate_deployment_security(
         raise RuntimeError(
             "Set DJANGO_SECRET_KEY to a unique random value of at least 50 characters."
         )
-    if allow_public_signup:
+    if allow_public_signup and not allow_public_signup_testing:
         raise RuntimeError(
             "Disable ALLOW_PUBLIC_SIGNUP outside trusted development environments."
         )

@@ -35,6 +35,14 @@ class DeploymentSecurityConfigurationTests(SimpleTestCase):
         with self.assertRaisesMessage(RuntimeError, "ALLOW_PUBLIC_SIGNUP"):
             self.validate(allow_public_signup=True)
 
+    def test_allows_self_registration_only_with_testing_override(self):
+        self.assertIsNone(
+            self.validate(
+                allow_public_signup=True,
+                allow_public_signup_testing=True,
+            )
+        )
+
     def test_rejects_local_database_password_in_production(self):
         for password in ("", "bsk-city-dev-password"):
             with self.subTest(password=password), self.assertRaisesMessage(
