@@ -189,6 +189,12 @@ class SiteReportViewSet(viewsets.ModelViewSet):
         report_date = self.request.query_params.get("report_date")
         if report_date:
             queryset = queryset.filter(report_date=report_date)
+        report_date_after = self.request.query_params.get("report_date_after")
+        if report_date_after:
+            queryset = queryset.filter(report_date__gte=report_date_after)
+        report_date_before = self.request.query_params.get("report_date_before")
+        if report_date_before:
+            queryset = queryset.filter(report_date__lte=report_date_before)
         if getattr(self.request.user, "is_superuser", False):
             return queryset
 

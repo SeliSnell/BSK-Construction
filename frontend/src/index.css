@@ -790,6 +790,114 @@ button:disabled {
   padding: 17px;
 }
 
+/* ── Site Operations redesign ──────────────────────────────────────────── */
+.site-ops-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 14px 18px;
+  margin-bottom: 0;
+}
+.site-ops-filter-bar .filter-control {
+  flex: 1 1 140px;
+  min-width: 120px;
+  max-width: 220px;
+}
+.site-ops-filter-bar .button-secondary {
+  align-self: flex-end;
+  flex-shrink: 0;
+}
+.site-ops-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 14px 0 4px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.selected-row {
+  background: rgba(229, 174, 88, 0.05);
+  outline: 1px solid rgba(229, 174, 88, 0.2);
+}
+.report-summary-cell {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.site-report-detail-panel {
+  margin-top: 16px;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-bg-raised);
+}
+.site-report-detail-panel .panel-heading {
+  margin-bottom: 12px;
+}
+.report-tab-content {
+  padding: 14px 0 4px;
+}
+.report-summary-panel {
+  padding: 4px 0;
+}
+.report-text-block {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: #121920;
+}
+.report-text-block strong {
+  display: block;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+.report-text-block p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+}
+.review-controls {
+  padding: 12px 0 4px;
+  display: grid;
+  gap: 10px;
+}
+.review-controls label {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+.review-controls textarea {
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #111820;
+  color: var(--text-primary);
+  font-size: 13px;
+  resize: vertical;
+  min-height: 60px;
+}
+.observation-description {
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+/* ── end Site Operations ──────────────────────────────────────────────── */
+
 .schedule-project-select {
   min-height: 36px;
   max-width: 280px;

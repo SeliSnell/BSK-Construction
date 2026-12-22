@@ -487,6 +487,24 @@ class Command(BaseCommand):
                     "is_active": True,
                 },
             )
+            # A second milestone on WP-01 that is achieved — required for
+            # the PM-07 investor milestone disclosure flow (button only appears
+            # on achieved milestones with an achieved_date).
+            wp01 = project.work_packages.filter(sequence=1).first()
+            if wp01 is not None:
+                Milestone.objects.update_or_create(
+                    project=project,
+                    code=f"{project_code}-MS-WP01",
+                    defaults={
+                        "work_package": wp01,
+                        "name": f"{wp01.name} — Completed",
+                        "description": "Synthetic achieved milestone for PM-07 investor disclosure demonstration.",
+                        "target_date": today - timedelta(days=30),
+                        "achieved_date": today - timedelta(days=28),
+                        "status": "achieved",
+                        "is_active": True,
+                    },
+                )
 
         reports_by_project = {}
         for index, (project_code, project) in enumerate(projects.items()):
@@ -911,11 +929,15 @@ class Command(BaseCommand):
             delivery_note_number="DEMO-DN-001",
             defaults={
                 "delivery_date": today,
-                "status": Delivery.Status.DRAFT,
-                "notes": "Synthetic delivery awaiting goods receipt.",
+                "status": Delivery.Status.RECEIVED,
+                "notes": "Synthetic delivery — goods received and inspected.",
                 "created_by": procurement_user,
             },
         )
+        # Ensure the delivery is marked received even on re-seed
+        if delivery.status != Delivery.Status.RECEIVED:
+            delivery.status = Delivery.Status.RECEIVED
+            delivery.save(update_fields=("status", "updated_at"))
         GoodsReceivedLine.objects.get_or_create(
             delivery=delivery,
             purchase_order_line=order_line,
@@ -995,6 +1017,37 @@ class Command(BaseCommand):
             report_consumption.save(
                 update_fields=("report", "site", "consumption_date", "notes", "updated_at")
             )
+
+        # Fresh allocation with ample remaining stock so the SE-04 test can
+        # consume a meaningful quantity without hitting zero.
+        fresh_allocation_notes = "Synthetic fresh cement allocation for SE-04 consumption test."
+        fresh_allocation = MaterialAllocation.objects.filter(
+            project=road_project,
+            material=cement,
+            notes=fresh_allocation_notes,
+        ).first()
+        if fresh_allocation is None:
+            fresh_allocation = create_material_allocation(
+                project=road_project,
+                site=sites_by_project["DEMO-RD-001"]["north"],
+                material=cement,
+                source_location=warehouse,
+                destination_location=project_locations["DEMO-RD-001"],
+                purchase_request_line=approved_purchase_line,
+                quantity=Decimal("50.000"),
+                actor=procurement_user,
+                notes=fresh_allocation_notes,
+            )
+
+        # Attach a demo photo to the RD-001 North Yard draft report so the
+        # SE-01/SE-07 evidence tab is not empty on first open.
+        rd_south_draft = SiteReport.objects.filter(
+            project=road_project,
+            site=sites_by_project["DEMO-RD-001"]["south"],
+            status=SiteReport.Status.DRAFT,
+        ).order_by("-report_date").first()
+        if rd_south_draft is not None:
+            ensure_demo_site_report_attachment(rd_south_draft, engineer)
 
         for index, (project_code, project) in enumerate(projects.items(), start=1):
             worker, _ = Worker.objects.update_or_create(
@@ -1093,6 +1146,14 @@ class Command(BaseCommand):
                 2: ContractorProgressSubmission.Status.SUBMITTED,
                 3: ContractorProgressSubmission.Status.RETURNED,
             }.get(index, ContractorProgressSubmission.Status.DRAFT)
+            # Remove stale submissions that accumulate across re-seeds,
+            # keeping only the single definitive demo submission per contract.
+            ContractorProgressSubmission.objects.filter(
+                contract=contract,
+            ).exclude(
+                period_start=today - timedelta(days=14),
+                period_end=today - timedelta(days=7),
+            ).delete()
             ContractorProgressSubmission.objects.update_or_create(
                 contract=contract,
                 period_start=today - timedelta(days=14),
@@ -1158,6 +1219,16 @@ class Command(BaseCommand):
         road_contract = Contract.objects.get(
             assignment__project=projects["DEMO-RD-001"],
         )
+        # Remove stale contractor-user submissions before recreating —
+        # only delete submissions created by the contractor account, not
+        # the PM-managed approved/submitted submissions from the main loop.
+        ContractorProgressSubmission.objects.filter(
+            contract=road_contract,
+            created_by=contractor_user,
+        ).exclude(
+            period_start=today - timedelta(days=6),
+            period_end=today - timedelta(days=1),
+        ).delete()
         ContractorProgressSubmission.objects.update_or_create(
             contract=road_contract,
             period_start=today - timedelta(days=6),

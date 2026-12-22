@@ -283,7 +283,7 @@ Acceptance criteria:
 
 ---
 
-### CASE-SE-04 — Recording material consumption
+### CASE-SE-04 — Recording material consumption   
 **Story:** The crew used 5 bags of cement from the allocated stock today. Kweku records this.
 
 Acceptance criteria:
