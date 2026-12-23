@@ -93,9 +93,56 @@ class AuthenticationApiTests(APITestCase):
                 "email": "engineer@example.test",
                 "first_name": "Site",
                 "last_name": "Engineer",
+                "is_superuser": False,
                 "role_assignments": [],
+                "platform_organizations": [],
+                "platform_permissions": [],
             },
         )
+
+    def test_current_user_exposes_platform_access_for_superuser_without_assignments(self):
+        from apps.accounts.models import AccessPermission
+        from apps.organizations.models import Organization
+
+        active_org = Organization.objects.create(
+            name="Active Platform Org",
+            code="active-platform-org",
+            is_active=True,
+        )
+        Organization.objects.create(
+            name="Inactive Platform Org",
+            code="inactive-platform-org",
+            is_active=False,
+        )
+        superuser = get_user_model().objects.create_superuser(
+            username="platform-admin",
+            email="admin@example.test",
+            password=self.password,
+        )
+        self.client.force_authenticate(user=superuser)
+
+        response = self.client.get(reverse("accounts:current_user"))
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        data = response.data["data"]
+        self.assertTrue(data["is_superuser"])
+        self.assertEqual(data["role_assignments"], [])
+        self.assertEqual(
+            data["platform_organizations"],
+            [
+                {
+                    "id": str(active_org.id),
+                    "code": active_org.code,
+                    "name": active_org.name,
+                }
+            ],
+        )
+        self.assertEqual(
+            data["platform_permissions"],
+            sorted(AccessPermission.objects.values_list("code", flat=True)),
+        )
+        self.assertIn("projects-view", data["platform_permissions"])
+        self.assertIn("organizations-manage", data["platform_permissions"])
 
     def test_logout_blacklists_refresh_token(self):
         tokens = self.obtain_tokens()

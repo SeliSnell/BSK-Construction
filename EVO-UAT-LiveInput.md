@@ -42,15 +42,18 @@ There is no email verification or admin approval step — accounts are live imme
 
 ## Character Reference
 
-| Character | Role | Username to create | Purpose |
-|---|---|---|---|
-| Kofi Mensah | Development Manager / Executive | `kofi.mensah` | Sets up the organization, creates projects, approves things |
-| Ama Boateng | Project Manager | `ama.boateng` | Manages the road project end to end |
-| Kweku Asante | Site Engineer / Supervisor | `kweku.asante` | Records daily site work at North Yard |
-| Efua Quaye | Procurement Officer | `efua.quaye` | Handles materials and suppliers |
-| Yaw Darko | Finance Officer | `yaw.darko` | Manages budget and payment requests |
-| Kofi Acheampong | Contractor Representative | `kofi.acheampong` | Assigned to the road project only |
-| Nana Adjei | Investor | `nana.adjei` | Project financier for the road project |
+| Character | Role | Username to create | Account creation | Purpose |
+|---|---|---|---|---|
+| Platform Admin | Super Administrator (`is_superuser`) | `platform.admin` | `createsuperuser` (terminal) | Bootstraps the platform, creates the organization, creates the investor account, sets up initial development/project structure, and checks Django admin |
+| Kofi Mensah | Development Manager / Executive (`executive-management`) | `kofi.mensah` | Self-registration | Oversees portfolio, approves payments, manages investor relationships/disclosures, and reviews audit trail using real Executive Management permissions (not superuser) |
+| Ama Boateng | Project Manager | `ama.boateng` | Self-registration | Manages the road project end to end |
+| Kweku Asante | Site Engineer / Supervisor | `kweku.asante` | Self-registration | Records daily site work at North Yard |
+| Efua Quaye | Procurement Officer | `efua.quaye` | Self-registration | Handles materials and suppliers |
+| Yaw Darko | Finance Officer | `yaw.darko` | Self-registration | Manages budget and payment requests |
+| Kofi Acheampong | Contractor Representative | `kofi.acheampong` | Self-registration (after RD-001 exists) | Assigned to the road project only |
+| Nana Adjei | Investor | `nana.adjei` | Created by `platform.admin` | Project financier for the road project (no internal role) |
+
+> **Important:** Do **not** run `createsuperuser` for `kofi.mensah`. A Django superuser bypasses every permission check, which would prevent this walkthrough from testing the real `executive-management` role. `executive-management` intentionally does **not** include `organizations-manage`, `users-manage`, or `projects-manage` — those stay with `platform.admin`.
 
 **Password for all test accounts (your choice — suggested):** `BSK-Live-Test-2026`
 
@@ -86,23 +89,24 @@ There is no email verification or admin approval step — accounts are live imme
 
 **Story:**
 The database is empty. There is no login page that can help yet — the Super Administrator
-account does not exist and cannot be self-registered. Kofi Mensah must create it directly
-via the terminal before anything else can happen.
+account does not exist and cannot be self-registered. Create a dedicated `platform.admin`
+superuser via the terminal before anything else can happen. (Do **not** use `kofi.mensah`
+here — Kofi is tested later as a real Executive Management user, not a superuser.)
 
 **What to do:**
 ```
 docker compose exec backend python manage.py createsuperuser
 ```
 When prompted:
-- Username: `kofi.mensah`
-- Email: `kofi@bskcity.test`
+- Username: `platform.admin`
+- Email: `admin@bskcity.test`
 - Password: your chosen test password
 
 **Verify:**
 - [ ] Command completes without errors
 - [ ] Navigating to http://localhost:5173 shows the login page
-- [ ] Logging in with `kofi.mensah` succeeds
-- [ ] Kofi lands on a dashboard — empty states, no errors
+- [ ] Logging in with `platform.admin` succeeds
+- [ ] `platform.admin` lands on a dashboard — empty states, no errors
 - [ ] The "Create an account" self-registration button is visible on the login page
 
 ---
@@ -110,7 +114,7 @@ When prompted:
 ### CASE-LI-02 — Platform state on first login (empty slate)
 
 **Story:**
-Kofi is inside the platform for the first time. He navigates every section
+`platform.admin` is inside the platform for the first time. Navigate every section
 before creating anything to see what a truly empty platform looks like.
 
 **What to do:**
@@ -121,7 +125,7 @@ Overview / Dashboard, Projects, Site Operations, Procurement, Workforce, Finance
 - [ ] Every section loads without errors (no 500s, no white screens)
 - [ ] Every section shows a clean empty state with helpful messaging
 - [ ] No broken cards, no NaN values, no undefined text appearing anywhere
-- [ ] Navigation sidebar shows all sections Kofi is permitted to see
+- [ ] Navigation sidebar shows all sections `platform.admin` is permitted to see
 - [ ] No section crashes because there is no organization or data yet
 
 ---
@@ -130,17 +134,18 @@ Overview / Dashboard, Projects, Site Operations, Procurement, Workforce, Finance
 
 **Story:**
 Nothing meaningful can happen until there is an organization.
-Kofi creates BSK City as the organization.
+`platform.admin` creates BSK City as the organization.
 
 **What to do:**
-Navigate to Administration or Organization settings and create:
+Log in to Django admin (`/admin/`) as `platform.admin` (note: the in-app **Administration**
+screen is currently a placeholder) and create an Organization:
 - Name: `BSK City`
 - Code: `bsk-city`
 - Description: `BSK City construction and development operations — Kpeve, Volta Region`
 - Active: Yes
 
 **Verify:**
-- [ ] Organization creation is accessible to Kofi (super admin)
+- [ ] Organization creation is accessible to `platform.admin` (super admin)
 - [ ] All fields accept input
 - [ ] Organization is saved and visible
 - [ ] Duplicate code is rejected if attempted again
@@ -152,7 +157,7 @@ Navigate to Administration or Organization settings and create:
 ### CASE-LI-04 — Staff self-registration (Ama registers herself)
 
 **Story:**
-Kofi tells Ama her role is Project Manager and directs her to the platform.
+`platform.admin` tells Ama her role is Project Manager and directs her to the platform.
 Ama visits the login page and registers her own account.
 
 **What to do:**
@@ -179,16 +184,18 @@ Click "Create an account" and fill in:
 
 ---
 
-### CASE-LI-05 — Staff self-registration (Kweku, Efua, Yaw register themselves)
+### CASE-LI-05 — Staff self-registration (Kofi Mensah, Kweku, Efua, Yaw register themselves)
 
 **Story:**
-The remaining staff members register in the same way.
+The remaining staff members — including Kofi Mensah as a regular **Executive Management**
+user (not a superuser) — register in the same way.
 
 **What to do:**
-Register three more accounts via the self-registration form:
+Register four more accounts via the self-registration form:
 
 | Name | Username | Email | Role |
 |---|---|---|---|
+| Kofi Mensah | `kofi.mensah` | `kofi@bskcity.test` | Executive Management |
 | Kweku Asante | `kweku.asante` | `kweku@bskcity.test` | Site Engineer / Site Supervisor |
 | Efua Quaye | `efua.quaye` | `efua@bskcity.test` | Procurement Officer |
 | Yaw Darko | `yaw.darko` | `yaw@bskcity.test` | Finance Officer |
@@ -236,18 +243,19 @@ Open the registration form, select User type: `Contractor / Subcontractor`, obse
 
 **Story:**
 Nana Adjei is an investor. He cannot self-register — investor access is
-relationship-scoped, not role-scoped. Kofi creates his account directly.
+relationship-scoped, not role-scoped. `platform.admin` creates his account directly.
 
 **What to do:**
-Log in as `kofi.mensah`. Navigate to user management and create:
+Log in to Django admin (`/admin/`) as `platform.admin` (note: the in-app **Administration**
+screen is currently a placeholder) and create a user account:
 - First name: `Nana`, Last name: `Adjei`
 - Email: `nana@bskcity.test`, Username: `nana.adjei`
 - No internal role assignment
 
 **Verify:**
-- [ ] Admin account creation is accessible to Kofi
+- [ ] Admin account creation is accessible to `platform.admin`
 - [ ] An account can be created with no internal role
-- [ ] `nana.adjei` can log in after Kofi creates the account
+- [ ] `nana.adjei` can log in after `platform.admin` creates the account
 - [ ] On first login with no role and no investor relationship,
   Nana sees a clean appropriate state — not an error, not internal dashboards
 - [ ] Nana has no access to any internal sections
@@ -278,16 +286,16 @@ Verify the login page handles all error cases cleanly before moving on.
 ---
 
 # ACT 2 — PLATFORM SETUP
-## Kofi Mensah sets up the BSK City development structure
+## Platform Admin sets up the BSK City development structure
 
-**Logged in as:** `kofi.mensah`
+**Logged in as:** `platform.admin` (Super Administrator — `executive-management` does not hold `projects-manage`)
 
 ---
 
 ### CASE-LI-09 — Creating the development structure
 
 **Story:**
-BSK City has one active development with two phases. Kofi creates the structure
+BSK City has one active development with two phases. `platform.admin` creates the structure
 so projects can be assigned to it.
 
 **What to do:**
@@ -312,7 +320,7 @@ so projects can be assigned to it.
 ### CASE-LI-10 — Creating the first project
 
 **Story:**
-Phase 1 needs its first project. Kofi creates the Internal Road Network project
+Phase 1 needs its first project. `platform.admin` creates the Internal Road Network project
 and assigns Ama as the Project Manager.
 
 **What to do:**
@@ -343,7 +351,7 @@ and assigns Ama as the Project Manager.
 ### CASE-LI-11 — Creating project sites
 
 **Story:**
-The road project has two distinct work areas. Kofi adds them as Sites
+The road project has two distinct work areas. `platform.admin` adds them as Sites
 so field operations can be properly scoped.
 
 **What to do:**
@@ -379,7 +387,7 @@ Description `Secondary work area covering the southern road alignment`, Status `
 Ama logs in for the first time. She should see only her assigned project.
 
 **What to do:**
-Log out of Kofi's account, log in as `ama.boateng`.
+Log out of `platform.admin`, log in as `ama.boateng`.
 
 **Verify:**
 - [ ] Login succeeds and redirects to the PM dashboard
@@ -1171,17 +1179,18 @@ Nana must not be able to reach any internal data or any other investor's records
 
 ---
 
-# ACT 12 — ADMIN REVIEW
-## Kofi Mensah confirms the full audit trail and system state
+# ACT 12 — EXECUTIVE & ADMIN REVIEW
+## Kofi Mensah reviews the audit trail; Platform Admin verifies system state
 
-**Switch account to:** `kofi.mensah` (Executive Management / Admin)
+**Switch account to:** `kofi.mensah` (Executive Management) for CASE-LI-45, then `platform.admin` (Super Administrator) for Django admin/log checks in CASE-LI-46
 
 ---
 
 ### CASE-LI-45 — Audit log review
 
 **Story:**
-Kofi confirms every important action from this walkthrough is in the audit log.
+Kofi (as Executive Management, with `audit-view` — not superuser) confirms every
+important action from this walkthrough is in the audit log.
 
 **What to do:**
 Navigate to Audit or Activity Log and look for entries covering:
@@ -1208,10 +1217,10 @@ Navigate to Audit or Activity Log and look for entries covering:
 Final verification — all data is consistent, nothing is broken, platform is clean.
 
 **What to do:**
-1. Review the executive dashboard for RD-001
+1. As `kofi.mensah`, review the executive dashboard for RD-001
 2. Check that budget figures are consistent (expenses deducted, payment approved)
 3. Check that task progress rolls up to work package and project level
-4. Navigate to Django admin (/admin/) and verify no model errors
+4. Switch to `platform.admin`, navigate to Django admin (`/admin/`), and verify no model errors
 5. Run: `docker compose logs backend --tail 50` and check for unhandled exceptions
 
 **Verify:**
@@ -1227,5 +1236,5 @@ Final verification — all data is consistent, nothing is broken, platform is cl
 ---
 
 *Document created: pre-walkthrough baseline*
-*Last updated: pre-walkthrough*
-*Total cases: 46 across 12 acts and 7 roles*
+*Last updated: separated `platform.admin` (superuser) from `kofi.mensah` (executive-management)*
+*Total cases: 46 across 12 acts, 1 super admin, and 7 role characters*

@@ -8,13 +8,18 @@ export type RoleAssignment = {
   permissions: string[]
 }
 
+export type OrganizationSummary = { id: string; code: string; name: string }
+
 export type CurrentUser = {
   id: number
   username: string
   email: string
   first_name: string
   last_name: string
+  is_superuser: boolean
   role_assignments: RoleAssignment[]
+  platform_organizations: OrganizationSummary[]
+  platform_permissions: string[]
 }
 
 type Tokens = { access: string; refresh: string }

@@ -8,7 +8,7 @@ from rest_framework import serializers
 from apps.organizations.models import Organization
 from apps.projects.models import Project
 
-from .models import Role, RoleAssignment
+from .models import AccessPermission, Role, RoleAssignment
 
 
 class UserRegistrationSerializer(serializers.Serializer):
@@ -105,6 +105,8 @@ class UserRegistrationSerializer(serializers.Serializer):
 
 class CurrentUserSerializer(serializers.ModelSerializer):
     role_assignments = serializers.SerializerMethodField()
+    platform_organizations = serializers.SerializerMethodField()
+    platform_permissions = serializers.SerializerMethodField()
 
     class Meta:
         model = get_user_model()
@@ -114,9 +116,31 @@ class CurrentUserSerializer(serializers.ModelSerializer):
             "email",
             "first_name",
             "last_name",
+            "is_superuser",
             "role_assignments",
+            "platform_organizations",
+            "platform_permissions",
         )
         read_only_fields = fields
+
+    def get_platform_organizations(self, user):
+        if not user.is_superuser:
+            return []
+        return [
+            {
+                "id": str(organization.id),
+                "code": organization.code,
+                "name": organization.name,
+            }
+            for organization in Organization.objects.filter(is_active=True).order_by(
+                "name"
+            )
+        ]
+
+    def get_platform_permissions(self, user):
+        if not user.is_superuser:
+            return []
+        return sorted(AccessPermission.objects.values_list("code", flat=True))
 
     def get_role_assignments(self, user):
         assignments = (

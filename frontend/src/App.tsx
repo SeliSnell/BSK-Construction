@@ -50,7 +50,22 @@ const navigationGroups: NavigationGroup[] = [
   ] },
 ]
 
+function organizationsFor(user: CurrentUser) {
+  const seen = new Map<string, string>()
+  if (user.is_superuser) {
+    user.platform_organizations.forEach((organization) => seen.set(organization.id, organization.name))
+  }
+  user.role_assignments.forEach((assignment) => seen.set(assignment.organization.id, assignment.organization.name))
+  return [...seen].map(([id, name]) => ({ id, name }))
+}
+
 function permissionsFor(user: CurrentUser, organizationId: string) {
+  if (user.is_superuser) {
+    return new Set([
+      ...user.platform_permissions,
+      ...user.role_assignments.flatMap((assignment) => assignment.permissions),
+    ])
+  }
   return new Set(user.role_assignments
     .filter((assignment) => !organizationId || assignment.organization.id === organizationId)
     .flatMap((assignment) => assignment.permissions))
@@ -76,9 +91,9 @@ function App() {
       setProjects([])
       setUser(currentUser)
       setActiveOrganizationId((current) => {
-        const assignments = currentUser.role_assignments
-        const currentStillAvailable = assignments.some((assignment) => assignment.organization.id === current)
-        const nextOrganizationId = currentStillAvailable ? current : (assignments[0]?.organization.id ?? '')
+        const availableOrganizations = organizationsFor(currentUser)
+        const currentStillAvailable = availableOrganizations.some((organization) => organization.id === current)
+        const nextOrganizationId = currentStillAvailable ? current : (availableOrganizations[0]?.id ?? '')
         if (nextOrganizationId) sessionStorage.setItem(ACTIVE_ORGANIZATION_KEY, nextOrganizationId)
         else sessionStorage.removeItem(ACTIVE_ORGANIZATION_KEY)
         return nextOrganizationId
@@ -112,7 +127,7 @@ function App() {
       setInvestorModeLoading(false)
       return
     }
-    if (user.role_assignments.length > 0) {
+    if (user.is_superuser || user.role_assignments.length > 0) {
       setInvestorMode(false)
       setInvestorModeLoading(false)
       return
@@ -126,18 +141,14 @@ function App() {
   }, [user])
   /* oxlint-enable react/set-state-in-effect */
 
-  const organizations = useMemo(() => {
-    if (!user) return []
-    const seen = new Map<string, string>()
-    user.role_assignments.forEach((assignment) => seen.set(assignment.organization.id, assignment.organization.name))
-    return [...seen].map(([id, name]) => ({ id, name }))
-  }, [user])
+  const organizations = useMemo(() => user ? organizationsFor(user) : [], [user])
   const permissions = useMemo(() => user ? permissionsFor(user, activeOrganizationId) : new Set<string>(), [user, activeOrganizationId])
   const visibleNavigation = navigationGroups.map((group) => ({
     ...group,
     items: group.items.filter((item) => item.permissions.some((permission) => permissions.has(permission))),
   })).filter((group) => group.items.length > 0)
-  const organizationName = organizations.find((item) => item.id === activeOrganizationId)?.name ?? 'All assigned projects'
+  const organizationName = organizations.find((item) => item.id === activeOrganizationId)?.name
+    ?? (user?.is_superuser ? 'No active organization' : 'All assigned projects')
   const allowedItems = visibleNavigation.flatMap((group) => group.items)
   const activeItem = allowedItems.find((item) => item.label === activePage)
   const page = activePage === 'Overview' || activeItem ? activePage : 'Overview'
@@ -188,9 +199,9 @@ function App() {
   const activeRoles = [...new Set(user.role_assignments
     .filter((assignment) => assignment.organization.id === activeOrganizationId)
     .map((assignment) => assignment.role.name))]
-  const activeRole = activeRoles.join(' · ') || 'User'
+  const activeRole = activeRoles.join(' · ') || (user.is_superuser ? 'Super Administrator' : 'User')
   const canManageProjects = permissions.has('projects-manage')
-  const canViewOrganizationHierarchy = user.role_assignments.some((assignment) =>
+  const canViewOrganizationHierarchy = user.is_superuser || user.role_assignments.some((assignment) =>
     assignment.organization.id === activeOrganizationId
     && assignment.project_id === null
     && assignment.permissions.includes('projects-view')
