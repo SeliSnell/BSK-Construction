@@ -30,13 +30,13 @@ docker compose exec backend python manage.py shell -c "from apps.accounts.models
 | Entry point | Who uses it | How |
 |---|---|---|
 | `createsuperuser` | The very first admin — no UI exists for this | Django management command in the terminal |
-| Self-registration | Any subsequent user (staff, contractor) | "Create an account" button on the login page — picks organization, role, password |
-| Admin-created account | Investors and cases where self-signup is off | Admin creates the account directly in-app or via Django admin |
+| Self-registration | Any subsequent staff user (or contractor after a project exists) | "Create an account" button on the login page — picks organization, role, password |
+| Executive-provisioned account | Investors / external partners | **Investor Content → Investors & Access** in the frontend (zero internal roles; created by Executive Management or Super Admin) |
 
 The Super Administrator role is excluded from self-registration.
 Contractor accounts must select a project at registration.
 There is no email verification or admin approval step — accounts are live immediately.
-`ALLOW_PUBLIC_SIGNUP=True` controls whether the registration button appears on the login page.
+`ALLOW_PUBLIC_SIGNUP=true` controls whether the registration button appears on the login page (in non-debug/Coolify testing deployments, also set `DJANGO_ALLOW_PUBLIC_SIGNUP_TESTING=true`).
 
 ---
 
@@ -44,16 +44,16 @@ There is no email verification or admin approval step — accounts are live imme
 
 | Character | Role | Username to create | Account creation | Purpose |
 |---|---|---|---|---|
-| Platform Admin | Super Administrator (`is_superuser`) | `platform.admin` | `createsuperuser` (terminal) | Bootstraps the platform, creates the organization, creates the investor account, sets up initial development/project structure, and checks Django admin |
-| Kofi Mensah | Development Manager / Executive (`executive-management`) | `kofi.mensah` | Self-registration | Oversees portfolio, approves payments, manages investor relationships/disclosures, and reviews audit trail using real Executive Management permissions (not superuser) |
+| Platform Admin | Super Administrator (`is_superuser`) | `platform.admin` | `createsuperuser` (terminal) | Bootstraps the platform, creates the organization, and checks Django admin |
+| Kofi Mensah | Development Manager / Executive (`executive-management`) | `kofi.mensah` | Self-registration | Sets up developments/phases/projects/sites (`projects-manage`), oversees portfolio, approves payments, provisions investor accounts/relationships/grants/disclosures in-app, and reviews audit trail using real Executive Management permissions (not superuser) |
 | Ama Boateng | Project Manager | `ama.boateng` | Self-registration | Manages the road project end to end |
 | Kweku Asante | Site Engineer / Supervisor | `kweku.asante` | Self-registration | Records daily site work at North Yard |
 | Efua Quaye | Procurement Officer | `efua.quaye` | Self-registration | Handles materials and suppliers |
 | Yaw Darko | Finance Officer | `yaw.darko` | Self-registration | Manages budget and payment requests |
 | Kofi Acheampong | Contractor Representative | `kofi.acheampong` | Self-registration (after RD-001 exists) | Assigned to the road project only |
-| Nana Adjei | Investor | `nana.adjei` | Created by `platform.admin` | Project financier for the road project (no internal role) |
+| Nana Adjei | Investor | `nana.adjei` | Created by `kofi.mensah` in **Investor Content → Investors & Access** | Project financier for the road project (no internal role) |
 
-> **Important:** Do **not** run `createsuperuser` for `kofi.mensah`. A Django superuser bypasses every permission check, which would prevent this walkthrough from testing the real `executive-management` role. `executive-management` intentionally does **not** include `organizations-manage`, `users-manage`, or `projects-manage` — those stay with `platform.admin`.
+> **Important:** Do **not** run `createsuperuser` for `kofi.mensah`. A Django superuser bypasses every permission check, which would prevent this walkthrough from testing the real `executive-management` role. `executive-management` now includes `projects-manage` (to set up developments, phases, projects, and sites), while `organizations-manage`, `users-manage`, `roles-manage`, and `approvals-configure` stay with `platform.admin`.
 
 **Password for all test accounts (your choice — suggested):** `BSK-Live-Test-2026`
 
@@ -125,7 +125,8 @@ Overview / Dashboard, Projects, Site Operations, Procurement, Workforce, Finance
 - [ ] Every section loads without errors (no 500s, no white screens)
 - [ ] Every section shows a clean empty state with helpful messaging
 - [ ] No broken cards, no NaN values, no undefined text appearing anywhere
-- [ ] Navigation sidebar shows all sections `platform.admin` is permitted to see
+- [ ] Navigation sidebar shows the full platform menu (even with no organization or role assignments yet)
+- [ ] Organization header shows **No active organization** and role shows **Super Administrator**
 - [ ] No section crashes because there is no organization or data yet
 
 ---
@@ -239,23 +240,27 @@ Open the registration form, select User type: `Contractor / Subcontractor`, obse
 
 ---
 
-### CASE-LI-07 — Admin-created investor account (Nana Adjei)
+### CASE-LI-07 — Executive-provisioned investor account (Nana Adjei)
 
 **Story:**
 Nana Adjei is an investor. He cannot self-register — investor access is
-relationship-scoped, not role-scoped. `platform.admin` creates his account directly.
+relationship-scoped, not role-scoped. `kofi.mensah` (Executive Management) registers
+his account directly from the frontend inside **Investor Content → Investors & Access**.
 
 **What to do:**
-Log in to Django admin (`/admin/`) as `platform.admin` (note: the in-app **Administration**
-screen is currently a placeholder) and create a user account:
+Log in as `kofi.mensah` (created in CASE-LI-05). Open **Investor Content**, switch to the
+**Investors & Access** tab, and use **Step 1 · Register investor account**:
 - First name: `Nana`, Last name: `Adjei`
 - Email: `nana@bskcity.test`, Username: `nana.adjei`
-- No internal role assignment
+- Temporary password & confirm password: your chosen test password (min 10 characters)
+- Do **not** link a relationship yet (that happens in ACT 10)
 
 **Verify:**
-- [ ] Admin account creation is accessible to `platform.admin`
-- [ ] An account can be created with no internal role
-- [ ] `nana.adjei` can log in after `platform.admin` creates the account
+- [ ] **Investor Content → Investors & Access** is accessible to `kofi.mensah` (Executive Management)
+- [ ] Investor account creation succeeds without using Django `/admin/`
+- [ ] The new account is created with zero internal roles and auto-selected in Step 2
+- [ ] Internal staff accounts (Ama, Kweku, Efua, Yaw, Kofi Mensah, `platform.admin`) do **not** appear in the Investor account dropdown
+- [ ] `nana.adjei` can log in after `kofi.mensah` creates the account
 - [ ] On first login with no role and no investor relationship,
   Nana sees a clean appropriate state — not an error, not internal dashboards
 - [ ] Nana has no access to any internal sections
@@ -286,16 +291,16 @@ Verify the login page handles all error cases cleanly before moving on.
 ---
 
 # ACT 2 — PLATFORM SETUP
-## Platform Admin sets up the BSK City development structure
+## Kofi Mensah sets up the BSK City development structure
 
-**Logged in as:** `platform.admin` (Super Administrator — `executive-management` does not hold `projects-manage`)
+**Logged in as:** `kofi.mensah` (Executive Management — holds `projects-manage`)
 
 ---
 
 ### CASE-LI-09 — Creating the development structure
 
 **Story:**
-BSK City has one active development with two phases. `platform.admin` creates the structure
+BSK City has one active development with two phases. Kofi creates the structure
 so projects can be assigned to it.
 
 **What to do:**
@@ -320,7 +325,7 @@ so projects can be assigned to it.
 ### CASE-LI-10 — Creating the first project
 
 **Story:**
-Phase 1 needs its first project. `platform.admin` creates the Internal Road Network project
+Phase 1 needs its first project. Kofi creates the Internal Road Network project
 and assigns Ama as the Project Manager.
 
 **What to do:**
@@ -351,7 +356,7 @@ and assigns Ama as the Project Manager.
 ### CASE-LI-11 — Creating project sites
 
 **Story:**
-The road project has two distinct work areas. `platform.admin` adds them as Sites
+The road project has two distinct work areas. Kofi adds them as Sites
 so field operations can be properly scoped.
 
 **What to do:**
@@ -387,7 +392,7 @@ Description `Secondary work area covering the southern road alignment`, Status `
 Ama logs in for the first time. She should see only her assigned project.
 
 **What to do:**
-Log out of `platform.admin`, log in as `ama.boateng`.
+Log out of `kofi.mensah`, log in as `ama.boateng`.
 
 **Verify:**
 - [ ] Login succeeds and redirects to the PM dashboard
@@ -1042,20 +1047,21 @@ This act covers creating his investor relationship and granting content access.
 Kofi creates Nana's formal investment relationship, scoped to RD-001.
 
 **What to do:**
-In the Investor Relations section, create a relationship:
-- Investor Account: `nana.adjei`
-- Name: `Nana Adjei — Road Project Investment`
-- Relationship Type: `Project Financier`, Scope: `Project`
-- Project: `RD-001 (BSK Internal Road Network)`
-- Status: `Active`, Effective From: today
+Open **Investor Content → Investors & Access**, and use **Step 2 · Link account to a relationship**:
+- Investor account: `nana.adjei`
+- Relationship name: `Nana Adjei — Road Project Investment`
+- Relationship type: `Project financier`
+- Access scope: `Project`
+- Project: `RD-001 · BSK Internal Road Network`
+- Status: `Active`, Effective from: today
 - Notes: `Capital investor in the BSK Internal Road Network project`
 
 **Verify:**
-- [ ] Investor relationship creation is accessible to the executive role
+- [ ] Investor relationship form is accessible to `kofi.mensah` (Executive Management)
 - [ ] All fields accept input correctly
-- [ ] Relationship is saved and listed
-- [ ] Scope validation works — project scope requires a project, not a development
-- [ ] Nana's account appears in the investor account selection list
+- [ ] Relationship is saved and appears in **Investor access directory** with investor name, username, and project code
+- [ ] Scope validation works — project scope requires a project, development scope requires a development
+- [ ] Nana's account appears in the Investor account dropdown (internal staff do not)
 
 ---
 
@@ -1063,21 +1069,21 @@ In the Investor Relations section, create a relationship:
 
 **Story:**
 Kofi grants Nana access to approved updates, milestones, announcements, and
-documents. He does NOT grant financial summaries.
+documents. Financial summaries remain disabled for this release.
 
 **What to do:**
-Add content grants to Nana's relationship:
-- Approved Updates: `Active`
-- Milestones: `Active`
-- Announcements: `Active`
-- Documents: `Active`
-- Financial Summaries: (do NOT grant this)
+On Nana's relationship card in **Investor access directory**, toggle the **Content access** chips:
+- **Approved updates:** active (check)
+- **Milestones:** active (check)
+- **Announcements:** active (check)
+- **Documents:** active (check)
+- **Financial summaries (off):** disabled by policy
 
 **Verify:**
-- [ ] Content grant section is accessible from the relationship record
-- [ ] Individual grant categories can be enabled independently
-- [ ] Financial Summaries can be left ungranted without error
-- [ ] Active grants are saved and visible on the relationship
+- [ ] Content access chips are available directly on the relationship card
+- [ ] Individual grant categories can be toggled on/off independently
+- [ ] **Financial summaries (off)** cannot be enabled
+- [ ] Active grants persist after page refresh
 
 ---
 
@@ -1236,5 +1242,5 @@ Final verification — all data is consistent, nothing is broken, platform is cl
 ---
 
 *Document created: pre-walkthrough baseline*
-*Last updated: separated `platform.admin` (superuser) from `kofi.mensah` (executive-management)*
+*Last updated: granted `projects-manage` to `executive-management` (`accounts.0011_executive_projects_manage`) and moved ACT 2 back to `kofi.mensah`*
 *Total cases: 46 across 12 acts, 1 super admin, and 7 role characters*

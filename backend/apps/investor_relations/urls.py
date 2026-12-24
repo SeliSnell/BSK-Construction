@@ -4,6 +4,7 @@ from django.urls import path
 
 from .views import (
     InvestorAccessView,
+    InvestorAccountManagementView,
     InvestorDevelopmentListView,
     InvestorDocumentDisclosureViewSet,
     InvestorMilestoneDisclosureViewSet,
@@ -53,6 +54,11 @@ router.register(
 
 urlpatterns = [
     path("access/", InvestorAccessView.as_view(), name="investor-access"),
+    path(
+        "management/accounts/",
+        InvestorAccountManagementView.as_view(),
+        name="investor-accounts",
+    ),
     path("updates/", InvestorPublishedUpdateListView.as_view(), name="investor-updates"),
     path(
         "announcements/",

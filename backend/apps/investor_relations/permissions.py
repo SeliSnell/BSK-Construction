@@ -388,7 +388,13 @@ class InvestorRelationshipPermission(BasePermission):
     def has_permission(self, request, view):
         if request.user.is_superuser:
             return True
-        is_manage_action = view.action in {"create", "update", "partial_update", "destroy"}
+        is_manage_action = view.action in {
+            "create",
+            "update",
+            "partial_update",
+            "destroy",
+            "revoke",
+        }
         permission_code = "investor-relations-manage" if is_manage_action else "investor-relations-view"
         organization_id = view.request.query_params.get("organization")
         if view.action == "create":
@@ -415,7 +421,7 @@ class InvestorRelationshipPermission(BasePermission):
     def has_object_permission(self, request, view, obj):
         if request.user.is_superuser:
             return True
-        is_manage_action = view.action in {"update", "partial_update", "destroy"}
+        is_manage_action = view.action in {"update", "partial_update", "destroy", "revoke"}
         permission_code = "investor-relations-manage" if is_manage_action else "investor-relations-view"
         organization_id = getattr(obj, "organization_id", None)
         if organization_id is None:

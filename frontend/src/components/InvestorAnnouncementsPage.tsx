@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { apiList, apiRequest, ApiError, unwrapList } from '../api'
 import { EmptyState, LoadingState } from './Feedback'
 import { Icon } from './Icon'
+import { InvestorManagementPanel } from './InvestorManagementPanel'
 
 type Project = { id: string; name: string; code: string; development_phase: string }
 type Development = { id: string; name: string; code: string }
@@ -81,6 +82,7 @@ function activeForDisclosure(status: string, from: string, until: string | null,
 }
 
 export function InvestorAnnouncementsPage({ organizationId, organizationName, projects, canManage }: Props) {
+  const [activeTab, setActiveTab] = useState<'announcements' | 'investors'>('announcements')
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [developments, setDevelopments] = useState<Development[]>([])
   const [phases, setPhases] = useState<DevelopmentPhase[]>([])
@@ -291,12 +293,43 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
       <header className="page-heading">
         <div>
           <span className="eyebrow">INVESTOR RELATIONS · {organizationName}</span>
-          <h1>Announcements</h1>
-          <p>Prepare relationship-scoped messages. Authorship, approval and publication remain separate steps.</p>
+          <h1>{activeTab === 'announcements' ? 'Announcements' : 'Investors & Access'}</h1>
+          <p>{activeTab === 'announcements'
+            ? 'Prepare relationship-scoped messages. Authorship, approval and publication remain separate steps.'
+            : 'Provision external investor accounts, define relationship scope, and control approved content categories.'}</p>
         </div>
         <div className="workspace-header-badge"><Icon name="reports" size={18} /> Controlled disclosure</div>
       </header>
 
+      <div className="module-tabs" role="tablist" aria-label="Investor relations sections">
+        <button
+          aria-selected={activeTab === 'announcements'}
+          className={activeTab === 'announcements' ? 'active' : ''}
+          role="tab"
+          type="button"
+          onClick={() => setActiveTab('announcements')}
+        >
+          Announcements
+        </button>
+        <button
+          aria-selected={activeTab === 'investors'}
+          className={activeTab === 'investors' ? 'active' : ''}
+          role="tab"
+          type="button"
+          onClick={() => setActiveTab('investors')}
+        >
+          Investors &amp; Access
+        </button>
+      </div>
+
+      {activeTab === 'investors' ? (
+        <InvestorManagementPanel
+          organizationId={organizationId}
+          projects={projects}
+          canManage={canManage}
+        />
+      ) : (
+        <>
       {error && <div className="api-alert" role="alert">{error}</div>}
       {notice && <div className="api-notice" role="status">{notice}</div>}
 
@@ -461,6 +494,8 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
           />
         )}
       </section>
+        </>
+      )}
     </div>
   )
 }

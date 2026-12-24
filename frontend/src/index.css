@@ -2330,7 +2330,102 @@ button:disabled {
   border-top: 2px solid var(--accent);
 }
 
+.investor-management-stack {
+  display: grid;
+  gap: 16px;
+}
+
+.investor-management-forms {
+  display: grid;
+  gap: 16px;
+}
+
+.investor-relationship-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel-bg-raised);
+}
+
+.investor-relationship-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.investor-relationship-head h3 {
+  margin: 6px 0 4px;
+  font-size: 16px;
+}
+
+.investor-relationship-meta {
+  margin: 0 0 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+
+.investor-relationship-head small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.investor-grants-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.investor-grants-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.investor-grant-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.investor-grant-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.investor-grant-chip.active {
+  border-color: rgb(52 211 153 / 45%);
+  background: rgb(16 185 129 / 12%);
+  color: #6ee7b7;
+}
+
+.investor-grant-chip.disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 @media (max-width: 760px) {
+  .investor-relationship-head {
+    flex-direction: column;
+  }
+
   .investor-announcements-management .page-heading {
     align-items: flex-start;
     flex-direction: column;

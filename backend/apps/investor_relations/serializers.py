@@ -1,4 +1,5 @@
 from django.contrib.auth import get_user_model
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import serializers
 
@@ -32,6 +33,91 @@ from .services import (
 )
 
 
+class InvestorAccountSerializer(serializers.ModelSerializer):
+    full_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = get_user_model()
+        fields = (
+            "id",
+            "username",
+            "email",
+            "first_name",
+            "last_name",
+            "full_name",
+            "is_active",
+            "date_joined",
+        )
+        read_only_fields = fields
+
+    def get_full_name(self, obj):
+        return f"{obj.first_name} {obj.last_name}".strip() or obj.username
+
+
+class InvestorAccountCreateSerializer(serializers.Serializer):
+    organization = serializers.UUIDField()
+    username = serializers.CharField(max_length=150)
+    email = serializers.EmailField()
+    first_name = serializers.CharField(max_length=150)
+    last_name = serializers.CharField(max_length=150)
+    password = serializers.CharField(write_only=True, trim_whitespace=False)
+    password_confirm = serializers.CharField(write_only=True, trim_whitespace=False)
+
+    def validate_username(self, value):
+        value = value.strip()
+        user_model = get_user_model()
+        if user_model.objects.filter(username__iexact=value).exists():
+            raise serializers.ValidationError("This username is already registered.")
+        return value
+
+    def validate_email(self, value):
+        value = value.strip().lower()
+        user_model = get_user_model()
+        if value and user_model.objects.filter(email__iexact=value).exists():
+            raise serializers.ValidationError("This email address is already registered.")
+        return value
+
+    def validate(self, attrs):
+        if attrs["password"] != attrs["password_confirm"]:
+            raise serializers.ValidationError(
+                {"password_confirm": "Passwords do not match."}
+            )
+        organization = Organization.objects.filter(
+            pk=attrs["organization"],
+            is_active=True,
+        ).first()
+        if organization is None:
+            raise serializers.ValidationError(
+                {"organization": "Select an active organization."}
+            )
+        user_candidate = get_user_model()(
+            username=attrs["username"],
+            email=attrs["email"],
+            first_name=attrs["first_name"],
+            last_name=attrs["last_name"],
+        )
+        try:
+            validate_password(attrs["password"], user=user_candidate)
+        except DjangoValidationError as exc:
+            raise serializers.ValidationError({"password": list(exc.messages)}) from exc
+        attrs["organization_obj"] = organization
+        return attrs
+
+    def create(self, validated_data):
+        user_model = get_user_model()
+        password = validated_data.pop("password")
+        validated_data.pop("password_confirm")
+        validated_data.pop("organization")
+        validated_data.pop("organization_obj")
+        return user_model.objects.create_user(
+            password=password,
+            is_staff=False,
+            is_superuser=False,
+            is_active=True,
+            **validated_data,
+        )
+
+
 class InvestorRelationshipSerializer(serializers.ModelSerializer):
     organization = serializers.PrimaryKeyRelatedField(
         queryset=Organization.objects.filter(is_active=True),
@@ -39,6 +125,15 @@ class InvestorRelationshipSerializer(serializers.ModelSerializer):
     account_user = serializers.PrimaryKeyRelatedField(
         queryset=get_user_model().objects.filter(is_active=True),
     )
+    account_user_username = serializers.CharField(
+        source="account_user.username",
+        read_only=True,
+    )
+    account_user_email = serializers.CharField(
+        source="account_user.email",
+        read_only=True,
+    )
+    account_user_name = serializers.SerializerMethodField()
     account_organization = serializers.PrimaryKeyRelatedField(
         queryset=Organization.objects.filter(is_active=True),
         allow_null=True,
@@ -49,10 +144,25 @@ class InvestorRelationshipSerializer(serializers.ModelSerializer):
         allow_null=True,
         required=False,
     )
+    development_name = serializers.CharField(
+        source="development.name",
+        read_only=True,
+        default=None,
+    )
     project = serializers.PrimaryKeyRelatedField(
         queryset=Project.objects.filter(is_active=True),
         allow_null=True,
         required=False,
+    )
+    project_code = serializers.CharField(
+        source="project.code",
+        read_only=True,
+        default=None,
+    )
+    project_name = serializers.CharField(
+        source="project.name",
+        read_only=True,
+        default=None,
     )
 
     class Meta:
@@ -61,12 +171,18 @@ class InvestorRelationshipSerializer(serializers.ModelSerializer):
             "id",
             "organization",
             "account_user",
+            "account_user_username",
+            "account_user_name",
+            "account_user_email",
             "account_organization",
             "name",
             "relationship_type",
             "scope",
             "development",
+            "development_name",
             "project",
+            "project_code",
+            "project_name",
             "property_reference",
             "status",
             "effective_from",
@@ -79,11 +195,21 @@ class InvestorRelationshipSerializer(serializers.ModelSerializer):
         )
         read_only_fields = (
             "id",
+            "account_user_username",
+            "account_user_name",
+            "account_user_email",
+            "development_name",
+            "project_code",
+            "project_name",
             "created_by",
             "updated_by",
             "created_at",
             "updated_at",
         )
+
+    def get_account_user_name(self, obj):
+        user = obj.account_user
+        return f"{user.first_name} {user.last_name}".strip() or user.username
 
     def validate(self, attrs):
         values = {

@@ -39,6 +39,8 @@ from .permissions import (
 from .access import active_grants_for_user, active_relationships_for_user
 from .access import investor_development_ids, investor_project_ids
 from .serializers import (
+    InvestorAccountCreateSerializer,
+    InvestorAccountSerializer,
     InvestorAudienceGroupSerializer,
     InvestorDocumentDisclosureSerializer,
     InvestorPublishedUpdateSerializer,
@@ -180,6 +182,9 @@ class InvestorRelationshipGrantViewSet(viewsets.ModelViewSet):
         relationship_id = self.request.query_params.get("relationship")
         if relationship_id:
             queryset = queryset.filter(relationship_id=relationship_id)
+        organization_id = self.request.query_params.get("organization")
+        if organization_id:
+            queryset = queryset.filter(relationship__organization_id=organization_id)
         if self.request.user.is_superuser:
             return queryset
         from apps.accounts.models import RoleAssignment
@@ -250,6 +255,98 @@ class InvestorRelationshipGrantViewSet(viewsets.ModelViewSet):
 
     def perform_destroy(self, instance):
         raise ValidationError("Content grants must be revoked, not deleted.")
+
+
+class InvestorAccountManagementView(APIView):
+    """List eligible zero-role accounts and provision new investor accounts."""
+
+    def _has_org_permission(self, user, permission_codes, organization_id=None):
+        if user.is_superuser:
+            return True
+        from uuid import UUID
+        from apps.accounts.models import RoleAssignment
+
+        qs = RoleAssignment.objects.filter(
+            user=user,
+            organization__is_active=True,
+            role__is_active=True,
+            role__permissions__code__in=permission_codes,
+            project_id__isnull=True,
+        )
+        if organization_id:
+            try:
+                UUID(str(organization_id))
+            except (TypeError, ValueError):
+                return False
+            qs = qs.filter(organization_id=organization_id)
+        return qs.exists()
+
+    def get(self, request: Request) -> Response:
+        organization_id = request.query_params.get("organization") or None
+        if not self._has_org_permission(
+            request.user,
+            ("investor-relations-view", "investor-relations-manage"),
+            organization_id=organization_id,
+        ):
+            raise PermissionDenied(
+                "You do not have permission to view investor accounts."
+            )
+
+        from django.contrib.auth import get_user_model
+        from apps.accounts.models import RoleAssignment
+
+        internal_user_ids = RoleAssignment.objects.filter(
+            organization__is_active=True,
+            role__is_active=True,
+        ).values_list("user_id", flat=True)
+        queryset = (
+            get_user_model()
+            .objects.filter(is_active=True, is_superuser=False, is_staff=False)
+            .exclude(pk__in=internal_user_ids)
+            .order_by("first_name", "last_name", "username")
+        )
+        search = (request.query_params.get("search") or "").strip()
+        if search:
+            queryset = queryset.filter(
+                Q(username__icontains=search)
+                | Q(email__icontains=search)
+                | Q(first_name__icontains=search)
+                | Q(last_name__icontains=search)
+            )
+        return api_response(
+            InvestorAccountSerializer(queryset[:200], many=True).data,
+            message="Eligible investor accounts.",
+        )
+
+    def post(self, request: Request) -> Response:
+        organization_id = request.data.get("organization") or None
+        if not organization_id or not self._has_org_permission(
+            request.user,
+            ("investor-relations-manage",),
+            organization_id=organization_id,
+        ):
+            if not request.user.is_superuser:
+                raise PermissionDenied(
+                    "You do not have permission to register investor accounts."
+                )
+
+        serializer = InvestorAccountCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        organization = serializer.validated_data["organization_obj"]
+        user = serializer.save()
+        record_audit_event(
+            actor=request.user,
+            action=AuditAction.CREATE,
+            entity=user,
+            summary=f"Created investor account {user.username}.",
+            organization_id=organization.pk,
+            metadata={"purpose": "investor_account"},
+        )
+        return api_response(
+            InvestorAccountSerializer(user).data,
+            message="Investor account created. Link it to a relationship to grant access.",
+            status_code=status.HTTP_201_CREATED,
+        )
 
 
 class InvestorAccessView(APIView):

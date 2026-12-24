@@ -773,3 +773,238 @@ class InvestorRelationshipTests(TestCase):
             f"/api/investor-relations/projects/{self.project.pk}/milestones/export/"
         )
         self.assertEqual(denied_export.status_code, 403)
+
+    def test_executive_can_provision_zero_role_investor_account_and_link_relationship(self):
+        exec_role = Role.objects.get(code="executive-management")
+        exec_user = User.objects.create_user(
+            username="exec-investor-manager",
+            password="Strong-Password-2026!",
+        )
+        RoleAssignment.objects.create(
+            user=exec_user,
+            organization=self.bsk,
+            role=exec_role,
+        )
+        staff_user = User.objects.create_user(
+            username="internal-staff-member",
+            password="Strong-Password-2026!",
+        )
+        RoleAssignment.objects.create(
+            user=staff_user,
+            organization=self.bsk,
+            role=Role.objects.get(code="site-engineer-supervisor"),
+        )
+
+        self.client.force_authenticate(exec_user)
+        create_response = self.client.post(
+            "/api/investor-relations/management/accounts/",
+            {
+                "organization": str(self.bsk.pk),
+                "username": "new.investor",
+                "email": "new.investor@example.test",
+                "first_name": "Nana",
+                "last_name": "Adjei",
+                "password": "Investor-Password-2026!",
+                "password_confirm": "Investor-Password-2026!",
+            },
+            format="json",
+        )
+        self.assertEqual(create_response.status_code, 201)
+        investor_id = create_response.data["data"]["id"]
+        created_user = User.objects.get(pk=investor_id)
+        self.assertFalse(created_user.is_staff)
+        self.assertFalse(created_user.is_superuser)
+        self.assertFalse(RoleAssignment.objects.filter(user=created_user).exists())
+        self.assertTrue(
+            AuditLog.objects.filter(
+                entity_id=str(investor_id),
+                organization_id=self.bsk.pk,
+                action="create",
+            ).exists()
+        )
+        audit_entry = AuditLog.objects.filter(
+            entity_id=str(investor_id),
+            organization_id=self.bsk.pk,
+        ).first()
+        self.assertNotIn("password", str(audit_entry.metadata).lower())
+
+        list_response = self.client.get(
+            f"/api/investor-relations/management/accounts/?organization={self.bsk.pk}"
+        )
+        self.assertEqual(list_response.status_code, 200)
+        returned_usernames = {item["username"] for item in list_response.data["data"]}
+        self.assertIn("new.investor", returned_usernames)
+        self.assertNotIn("internal-staff-member", returned_usernames)
+        self.assertNotIn("relationship-admin", returned_usernames)
+
+        relationship_response = self.client.post(
+            "/api/investor-relations/relationships/",
+            {
+                "organization": str(self.bsk.pk),
+                "account_user": investor_id,
+                "name": "Nana Adjei — Road Project",
+                "relationship_type": InvestorRelationship.RelationshipType.PROJECT_FINANCIER,
+                "scope": InvestorRelationship.Scope.PROJECT,
+                "project": str(self.project.pk),
+                "status": InvestorRelationship.Status.ACTIVE,
+                "effective_from": str(timezone.localdate()),
+            },
+            format="json",
+        )
+        self.assertEqual(relationship_response.status_code, 201)
+        self.assertEqual(
+            relationship_response.data["data"]["account_user_username"],
+            "new.investor",
+        )
+        self.assertEqual(
+            relationship_response.data["data"]["project_code"],
+            self.project.code,
+        )
+
+        grant_response = self.client.post(
+            "/api/investor-relations/grants/",
+            {
+                "relationship": relationship_response.data["data"]["id"],
+                "content_category": InvestorRelationshipGrant.ContentCategory.MILESTONES,
+                "status": InvestorRelationshipGrant.Status.ACTIVE,
+                "effective_from": str(timezone.localdate()),
+            },
+            format="json",
+        )
+        self.assertEqual(grant_response.status_code, 201)
+
+        self.client.force_authenticate(created_user)
+        access_response = self.client.get("/api/investor-relations/access/")
+        self.assertEqual(access_response.status_code, 200)
+        self.assertEqual(len(access_response.data["data"]["relationships"]), 1)
+        self.assertEqual(len(access_response.data["data"]["grants"]), 1)
+
+    def test_investor_account_provisioning_enforces_permissions_and_validation(self):
+        engineer = User.objects.create_user(
+            username="engineer-no-ir",
+            password="Strong-Password-2026!",
+        )
+        RoleAssignment.objects.create(
+            user=engineer,
+            organization=self.bsk,
+            role=Role.objects.get(code="site-engineer-supervisor"),
+        )
+        self.client.force_authenticate(engineer)
+
+        self.assertEqual(
+            self.client.get(
+                f"/api/investor-relations/management/accounts/?organization={self.bsk.pk}"
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.post(
+                "/api/investor-relations/management/accounts/",
+                {
+                    "organization": str(self.bsk.pk),
+                    "username": "blocked.investor",
+                    "email": "blocked@example.test",
+                    "first_name": "Blocked",
+                    "last_name": "User",
+                    "password": "Investor-Password-2026!",
+                    "password_confirm": "Investor-Password-2026!",
+                },
+                format="json",
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(
+                "/api/investor-relations/management/accounts/?organization=not-a-uuid"
+            ).status_code,
+            403,
+        )
+
+        self.client.force_authenticate(self.admin)
+        mismatch = self.client.post(
+            "/api/investor-relations/management/accounts/",
+            {
+                "organization": str(self.bsk.pk),
+                "username": "mismatch.investor",
+                "email": "mismatch@example.test",
+                "first_name": "Bad",
+                "last_name": "Pass",
+                "password": "Investor-Password-2026!",
+                "password_confirm": "Different-Password-2026!",
+            },
+            format="json",
+        )
+        self.assertEqual(mismatch.status_code, 400)
+
+        duplicate = self.client.post(
+            "/api/investor-relations/management/accounts/",
+            {
+                "organization": str(self.bsk.pk),
+                "username": "INVESTOR",
+                "email": "dup@example.test",
+                "first_name": "Dup",
+                "last_name": "User",
+                "password": "Investor-Password-2026!",
+                "password_confirm": "Investor-Password-2026!",
+            },
+            format="json",
+        )
+        self.assertEqual(duplicate.status_code, 400)
+
+    def test_view_only_role_cannot_revoke_relationship_and_grants_filter_by_org(self):
+        view_role = Role.objects.create(code="ir-view-only", name="IR View Only")
+        view_role.permissions.add(
+            AccessPermission.objects.get(code="investor-relations-view")
+        )
+        viewer = User.objects.create_user(
+            username="ir-viewer",
+            password="Strong-Password-2026!",
+        )
+        RoleAssignment.objects.create(
+            user=viewer,
+            organization=self.bsk,
+            role=view_role,
+        )
+        relationship = self.make_relationship()
+        InvestorRelationshipGrant.objects.create(
+            relationship=relationship,
+            content_category=InvestorRelationshipGrant.ContentCategory.MILESTONES,
+        )
+
+        other_dev = Development.objects.create(
+            organization=self.external_org,
+            name="Other Org Dev",
+            code="other-org-dev",
+        )
+        other_rel = InvestorRelationship.objects.create(
+            organization=self.external_org,
+            account_user=self.account,
+            name="Other Org Relationship",
+            relationship_type=InvestorRelationship.RelationshipType.DEVELOPMENT_LEVEL,
+            scope=InvestorRelationship.Scope.DEVELOPMENT,
+            development=other_dev,
+        )
+        InvestorRelationshipGrant.objects.create(
+            relationship=other_rel,
+            content_category=InvestorRelationshipGrant.ContentCategory.MILESTONES,
+        )
+
+        self.client.force_authenticate(viewer)
+        revoke_attempt = self.client.post(
+            f"/api/investor-relations/relationships/{relationship.pk}/revoke/",
+            {},
+            format="json",
+        )
+        self.assertEqual(revoke_attempt.status_code, 403)
+        relationship.refresh_from_db()
+        self.assertEqual(relationship.status, InvestorRelationship.Status.ACTIVE)
+
+        self.client.force_authenticate(self.admin)
+        grants_response = self.client.get(
+            f"/api/investor-relations/grants/?organization={self.bsk.pk}"
+        )
+        self.assertEqual(grants_response.status_code, 200)
+        grant_rel_ids = {
+            str(item["relationship"]) for item in grants_response.data["data"]["results"]
+        }
+        self.assertEqual(grant_rel_ids, {str(relationship.pk)})

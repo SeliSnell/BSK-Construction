@@ -5,3 +5,7 @@
 
 lets create a EVO-case-test.md file, there we will put all the walkthrough scenerios from top to down.
 also make it so that is will be like a task checklist we check off after we verify the case is solid. let me know you get this.
+
+
+
+sudo docker exec -it backend-ydxrlf11fextpkwvjepzgxfn-20261223T052223 python manage.py makemigrations

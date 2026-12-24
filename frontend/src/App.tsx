@@ -89,6 +89,9 @@ function App() {
       const currentUser = await apiRequest<CurrentUser>('/api/auth/me/')
       setProjectScopeId('')
       setProjects([])
+      const externalUser = !currentUser.is_superuser && currentUser.role_assignments.length === 0
+      setInvestorMode(false)
+      setInvestorModeLoading(externalUser)
       setUser(currentUser)
       setActiveOrganizationId((current) => {
         const availableOrganizations = organizationsFor(currentUser)
@@ -174,19 +177,55 @@ function App() {
   const projectOptions = useMemo(() => scopedProjects.map(({ id, name, code, development_phase, approved_budget }) => ({ id, name, code, development_phase, approved_budget })), [scopedProjects])
   const projectsLoading = Boolean(user && permissions.has('projects-view') && projectScopeId !== activeOrganizationId)
 
-  if (authLoading) return <main className="auth-loading">Connecting to BSK City…</main>
-  if (!user) return <LoginPage onAuthenticated={() => { setAuthLoading(true); void loadUser() }} />
-  if (investorModeLoading) return <main className="investor-loading"><div className="brand-mark login-mark" aria-hidden="true"><span /><span /><span /></div><p>Preparing your investor workspace…</p></main>
-  if (investorMode) return <InvestorWorkspace user={user} onSignOut={() => { void signOut() }} />
-
-  function navigateTo(page: string) {
-    setActivePage(page); setIsSidebarOpen(false)
-  }
-
   async function signOut() {
     try { await logout() } catch { /* Clear the local session if its refresh token has expired. */ }
     setUser(null); setProjects([]); setProjectScopeId(''); setActiveOrganizationId(''); setActivePage('Overview')
+    setInvestorMode(false); setInvestorModeLoading(false)
     sessionStorage.removeItem(ACTIVE_ORGANIZATION_KEY)
+  }
+
+  if (authLoading) return <main className="auth-loading">Connecting to BSK City…</main>
+  if (!user) return <LoginPage onAuthenticated={() => { setAuthLoading(true); void loadUser() }} />
+  const hasInternalAccess = user.is_superuser || user.role_assignments.length > 0
+  if (!hasInternalAccess) {
+    if (investorModeLoading) {
+      return (
+        <main className="investor-loading">
+          <div className="brand-mark login-mark" aria-hidden="true"><span /><span /><span /></div>
+          <p>Preparing your investor workspace…</p>
+        </main>
+      )
+    }
+    if (investorMode) {
+      return <InvestorWorkspace user={user} onSignOut={() => { void signOut() }} />
+    }
+    return (
+      <main className="login-screen">
+        <section className="login-card">
+          <div className="brand-mark login-mark" aria-hidden="true"><span /><span /><span /></div>
+          <span className="eyebrow">BSK CITY · INVESTOR ACCESS</span>
+          <h1>No active access yet</h1>
+          <p>
+            Your account (<strong>{user.username}</strong>) is signed in, but no active
+            investor relationship is currently assigned to it.
+          </p>
+          <p>
+            BSK City management will link your relationship and approved content categories
+            before project updates, milestones, or documents appear here.
+          </p>
+          <button className="button-secondary login-submit" onClick={() => { void signOut() }} type="button">
+            Sign out
+          </button>
+          <span className="login-footnote">
+            If you believe your access should be active, contact BSK City Investor Relations.
+          </span>
+        </section>
+      </main>
+    )
+  }
+
+  function navigateTo(page: string) {
+    setActivePage(page); setIsSidebarOpen(false)
   }
 
   function changeOrganization(organizationId: string) {
