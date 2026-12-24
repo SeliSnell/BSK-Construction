@@ -9,3 +9,6 @@ also make it so that is will be like a task checklist we check off after we veri
 
 
 sudo docker exec -it backend-ydxrlf11fextpkwvjepzgxfn-20261223T052223 python manage.py makemigrations
+
+
+----
