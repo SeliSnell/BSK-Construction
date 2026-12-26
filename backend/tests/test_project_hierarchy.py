@@ -211,3 +211,141 @@ class ProjectHierarchyAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+    def test_executive_management_full_crud_and_phase_filter_without_org_param(self):
+        exec_user = get_user_model().objects.create_user(
+            username="exec-crud-user",
+            password="Strong-Password-2026!",
+        )
+        RoleAssignment.objects.create(
+            user=exec_user,
+            organization=self.organization,
+            role=Role.objects.get(code="executive-management"),
+        )
+        self.client.force_authenticate(user=exec_user)
+
+        dev_res = self.client.post(
+            "/api/projects/developments/",
+            {
+                "organization": str(self.organization.pk),
+                "name": "Exec City Development",
+                "code": "exec-city-dev",
+            },
+            format="json",
+        )
+        self.assertEqual(dev_res.status_code, 201)
+        dev_id = dev_res.data["data"]["id"]
+
+        self.assertEqual(
+            self.client.patch(
+                f"/api/projects/developments/{dev_id}/",
+                {"name": "Exec City Development Updated"},
+                format="json",
+            ).status_code,
+            200,
+        )
+
+        phase_res = self.client.post(
+            "/api/projects/phases/",
+            {
+                "development": dev_id,
+                "name": "Phase One",
+                "code": "exec-phase-1",
+                "sequence": 1,
+            },
+            format="json",
+        )
+        self.assertEqual(phase_res.status_code, 201)
+        phase_id = phase_res.data["data"]["id"]
+
+        # Exact request that previously returned 403 when selecting a development
+        phases_list = self.client.get(f"/api/projects/phases/?development={dev_id}")
+        self.assertEqual(phases_list.status_code, 200)
+        self.assertEqual(
+            [item["id"] for item in phases_list.data["data"]["results"]],
+            [phase_id],
+        )
+
+        cat_res = self.client.post(
+            "/api/projects/categories/",
+            {
+                "organization": str(self.organization.pk),
+                "name": "Exec Roads",
+                "code": "exec-roads",
+            },
+            format="json",
+        )
+        self.assertEqual(cat_res.status_code, 201)
+        cat_id = cat_res.data["data"]["id"]
+
+        self.assertEqual(
+            self.client.patch(
+                f"/api/projects/categories/{cat_id}/",
+                {"name": "Exec Road Works"},
+                format="json",
+            ).status_code,
+            200,
+        )
+
+        proj_res = self.client.post(
+            "/api/projects/",
+            {
+                "organization": str(self.organization.pk),
+                "development_phase": phase_id,
+                "category": cat_id,
+                "name": "Exec Road Project",
+                "code": "exec-rd-001",
+            },
+            format="json",
+        )
+        self.assertEqual(proj_res.status_code, 201)
+        proj_id = proj_res.data["data"]["id"]
+
+        self.assertEqual(
+            self.client.patch(
+                f"/api/projects/{proj_id}/",
+                {"name": "Exec Road Project Updated"},
+                format="json",
+            ).status_code,
+            200,
+        )
+
+        site_res = self.client.post(
+            "/api/projects/sites/",
+            {
+                "project": proj_id,
+                "name": "Exec North Yard",
+                "code": "exec-north",
+            },
+            format="json",
+        )
+        self.assertEqual(site_res.status_code, 201)
+        site_id = site_res.data["data"]["id"]
+
+        # Deleting a referenced category returns 400 (not 500) and rolls back delete audit
+        blocked_cat_delete = self.client.delete(f"/api/projects/categories/{cat_id}/")
+        self.assertEqual(blocked_cat_delete.status_code, 400)
+        self.assertFalse(
+            AuditLog.objects.filter(entity_id=cat_id, action="delete").exists()
+        )
+
+        self.assertEqual(
+            self.client.delete(f"/api/projects/sites/{site_id}/").status_code,
+            204,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/projects/{proj_id}/").status_code,
+            204,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/projects/categories/{cat_id}/").status_code,
+            204,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/projects/phases/{phase_id}/").status_code,
+            204,
+        )
+        self.assertEqual(
+            self.client.delete(f"/api/projects/developments/{dev_id}/").status_code,
+            204,
+        )

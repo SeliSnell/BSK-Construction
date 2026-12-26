@@ -316,8 +316,10 @@ so projects can be assigned to it.
 
 **Verify:**
 - [ ] Development is created and visible
+- [ ] Development can be edited and deleted (when unreferenced) from the **Developments** tab
 - [ ] Both phases are created under the correct development
 - [ ] Phase sequence is respected in display order
+- [ ] Phases can be edited and deleted (when unreferenced) from the **Development phases** tab
 - [ ] Navigating back to the development shows both phases listed
 
 ---
@@ -331,7 +333,7 @@ and assigns Ama as the Project Manager.
 **What to do:**
 - Name: `BSK Internal Road Network`, Code: `RD-001`
 - Development Phase: `Infrastructure Phase`
-- Category: `Road Construction` (create if it doesn't exist)
+- Category: click **`+ Add category`** next to the Category dropdown (Name: `Road Construction`, Code: `road-construction`) and save — or create it under the **Categories** tab first
 - Location: `Kpeve North Construction Zone`
 - Description: `Construction of the internal road network connecting all BSK City zones`
 - Objectives: `Deliver a durable, well-drained internal road network for BSK City`
@@ -341,9 +343,13 @@ and assigns Ama as the Project Manager.
 
 **Verify:**
 - [ ] Project creation form loads with all fields
-- [ ] Category can be created inline or selected from existing
+- [ ] Selecting `BSK City Development` loads `Infrastructure Phase` and `Building Works Phase` with no permission error
+- [ ] **`+ Add category`** creates `Road Construction` (`road-construction`) inline and auto-selects it
+- [ ] Category can also be created, edited, and deleted (when unreferenced) from the **Categories** tab
+- [ ] Deleting a category referenced by a project is blocked with a clear error message
 - [ ] Ama Boateng appears in the Project Manager selection list
 - [ ] Project is saved and visible in the Projects list
+- [ ] Project can be edited and deleted from the register row or Project Detail header
 - [ ] Duplicate project code is rejected
 - [ ] Project appears under the correct Development Phase
 - [ ] Budget field accepts GHS values correctly
@@ -371,6 +377,7 @@ Description `Secondary work area covering the southern road alignment`, Status `
 **Verify:**
 - [ ] Site creation is accessible from the project workspace
 - [ ] Both sites are created and listed under RD-001
+- [ ] Sites can be edited, deactivated/reactivated, and deleted (when unreferenced)
 - [ ] Duplicate code within the same project is rejected
 - [ ] The same code on a different project would be allowed (project-scoped uniqueness)
 - [ ] An inactive site cannot be selected for new operational records
@@ -484,29 +491,32 @@ Kofi Acheampong's company has been engaged for site preparation works.
 Ama registers the contractor, assigns them to the project, and creates a contract.
 
 **What to do:**
-1. Create a Contractor record:
+In **Contractors** (follow the tabs left-to-right: **Contractors → Assignments → Contracts**):
+
+1. **Contractors** tab — Create a Contractor record:
    - Name: `Acheampong Civil Works`, Code: `ACW-001`
    - Contact Name: `Kofi Acheampong`, Status: `Active`
    - Description: `Civil and earthworks contractor assigned to RD-001 site preparation`
 
-2. Assign to RD-001:
-   - Role: `Civil Works Contractor`
-   - Scope: `Site preparation, vegetation clearing, and earthworks for the road corridor`
+2. **Assignments** tab — Assign to `RD-001`:
+   - Project: `RD-001`, Contractor: `ACW-001 · Acheampong Civil Works`
+   - Role title: `Civil Works Contractor`
+   - Scope of work: `Site preparation, vegetation clearing, and earthworks for the road corridor`
    - Start: today, End: 3 weeks from today, Status: `Active`
 
-3. Create a contract:
+3. **Contracts** tab — Create a contract:
+   - Project assignment: `RD-001 · Acheampong Civil Works · Civil Works Contractor`
    - Number: `CTR-RD-001-01`, Type: `Lump Sum`, Value: `GHS 65,000`
    - Start/End: same as assignment, Status: `Active`
    - Description: `Lump sum contract for site preparation works on the BSK Internal Road Network`
 
-4. Link the `kofi.acheampong` user account to this contractor assignment.
+*(Note: `kofi.acheampong`'s user account is already scoped to `RD-001` by his `RoleAssignment` from CASE-LI-06 — there is no separate user field on the contractor assignment.)*
 
 **Verify:**
-- [ ] Contractor record is created and visible
-- [ ] Contractor is assigned to RD-001 with correct scope and dates
-- [ ] Contract is created under the assignment with correct value
-- [ ] `kofi.acheampong` user is linked and scoped to RD-001 only
-- [ ] Contractor assignment shows in the project workspace Contractors section
+- [ ] Contractor record is created and visible in **Contractors** (with View/Edit/Delete)
+- [ ] Contractor is assigned to `RD-001` in **Assignments** with correct scope and dates
+- [ ] Contract is created under the assignment in **Contracts** with correct value and `Active` status
+- [ ] When `kofi.acheampong` logs in later (ACT 9), he sees `CTR-RD-001-01` and only `RD-001`
 
 ---
 
@@ -1242,5 +1252,5 @@ Final verification — all data is consistent, nothing is broken, platform is cl
 ---
 
 *Document created: pre-walkthrough baseline*
-*Last updated: granted `projects-manage` to `executive-management` (`accounts.0011_executive_projects_manage`) and moved ACT 2 back to `kofi.mensah`*
+*Last updated: updated ACT 2 (CASE-LI-09–11) with inline `+ Add category`, hierarchy/project/site CRUD checks, and phase-loading verification*
 *Total cases: 46 across 12 acts, 1 super admin, and 7 role characters*

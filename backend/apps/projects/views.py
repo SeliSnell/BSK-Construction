@@ -3,7 +3,8 @@ from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.request import Request
 from rest_framework.response import Response
-from django.db.models import Q
+from django.db import transaction
+from django.db.models import ProtectedError, Q
 from django.shortcuts import get_object_or_404
 
 from apps.accounts.models import RoleAssignment
@@ -48,6 +49,31 @@ from .serializers import (
     TaskSerializer,
     WorkPackageSerializer,
 )
+
+
+def _organization_user_options(organization_id):
+    from django.contrib.auth import get_user_model
+
+    users = (
+        get_user_model()
+        .objects.filter(
+            is_active=True,
+            role_assignments__organization_id=organization_id,
+            role_assignments__organization__is_active=True,
+            role_assignments__role__is_active=True,
+        )
+        .distinct()
+        .order_by("first_name", "last_name", "username")
+    )
+    return [
+        {
+            "id": user.pk,
+            "username": user.username,
+            "full_name": f"{user.first_name} {user.last_name}".strip()
+            or user.username,
+        }
+        for user in users
+    ]
 
 
 class ProjectHierarchyViewSetMixin:
@@ -103,6 +129,12 @@ class ProjectHierarchyViewSetMixin:
 
         if self.action == "list":
             organization_id = self.request.query_params.get("organization")
+            if organization_id is None and isinstance(self, DevelopmentPhaseViewSet):
+                development_id = self.request.query_params.get("development")
+                if development_id:
+                    development = Development.objects.filter(pk=development_id).first()
+                    if development is not None:
+                        organization_id = development.organization_id
             return organization_id, None
 
         if getattr(self, "kwargs", {}).get("pk"):
@@ -190,7 +222,19 @@ class ProjectHierarchyViewSetMixin:
 
     def destroy(self, request: Request, *args, **kwargs) -> Response:
         instance = self.get_object()
-        self.perform_destroy(instance)
+        try:
+            with transaction.atomic():
+                self.perform_destroy(instance)
+        except ProtectedError:
+            return api_response(
+                None,
+                message=(
+                    "This record cannot be deleted because it is still "
+                    "referenced by other records. Deactivate it or remove "
+                    "dependent records first."
+                ),
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
         return api_response(
             None,
             message="Hierarchy record deleted.",
@@ -479,7 +523,7 @@ class WorkPackageViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
     serializer_class = WorkPackageSerializer
 
     def get_required_permission(self) -> str:
-        if self.action in {"create", "update", "partial_update", "destroy"}:
+        if self.action in {"create", "update", "partial_update", "destroy", "assignee_options"}:
             return "planning-manage"
         return "planning-view"
 
@@ -490,7 +534,7 @@ class WorkPackageViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
             if project is None:
                 return None, None
             return project.organization_id, project.pk
-        if self.action == "list":
+        if self.action in {"list", "assignee_options"}:
             project_id = self.request.query_params.get("project")
             if project_id:
                 project = Project.objects.filter(pk=project_id).first()
@@ -586,7 +630,7 @@ class TaskViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
     serializer_class = TaskSerializer
 
     def get_required_permission(self) -> str:
-        if self.action in {"create", "update", "partial_update", "destroy"}:
+        if self.action in {"create", "update", "partial_update", "destroy", "assignee_options"}:
             return "planning-manage"
         return "planning-view"
 
@@ -597,7 +641,7 @@ class TaskViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
             if project is None:
                 return None, None
             return project.organization_id, project.pk
-        if self.action == "list":
+        if self.action in {"list", "assignee_options"}:
             project_id = self.request.query_params.get("project")
             if project_id:
                 project = Project.objects.filter(pk=project_id).first()
@@ -677,6 +721,19 @@ class TaskViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
             changed_fields=list(serializer.validated_data.keys()),
             organization_id=task.project.organization_id,
             project_id=task.project_id,
+        )
+
+    @action(detail=False, methods=["get"], url_path="assignee-options")
+    def assignee_options(self, request: Request) -> Response:
+        project_id = request.query_params.get("project")
+        if not project_id:
+            return api_response([], message="Project is required.")
+        project = Project.objects.filter(pk=project_id, is_active=True).first()
+        if project is None:
+            return api_response([], message="Project not found.")
+        return api_response(
+            _organization_user_options(project.organization_id),
+            message="Eligible task assignees.",
         )
 
     def perform_destroy(self, instance):
@@ -794,7 +851,7 @@ class MilestoneViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
     serializer_class = MilestoneSerializer
 
     def get_required_permission(self) -> str:
-        if self.action in {"create", "update", "partial_update", "destroy"}:
+        if self.action in {"create", "update", "partial_update", "destroy", "assignee_options"}:
             return "planning-manage"
         return "planning-view"
 
@@ -805,7 +862,7 @@ class MilestoneViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
             if project is None:
                 return None, None
             return project.organization_id, project.pk
-        if self.action == "list":
+        if self.action in {"list", "assignee_options"}:
             project_id = self.request.query_params.get("project")
             if project_id:
                 project = Project.objects.filter(pk=project_id).first()
@@ -1167,6 +1224,8 @@ class ProjectViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
     serializer_class = ProjectSerializer
 
     def get_permission_scope(self):
+        if self.action == "manager_options":
+            return self.request.query_params.get("organization"), None
         if self.action == "list":
             organization_id = self.request.query_params.get("organization")
             if organization_id and not user_has_permission(
@@ -1191,7 +1250,7 @@ class ProjectViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
             return "planning-view"
         if self.action == "activity":
             return "audit-view"
-        if self.action in {"create", "update", "partial_update", "destroy"}:
+        if self.action in {"create", "update", "partial_update", "destroy", "manager_options"}:
             return "projects-manage"
         return "projects-view"
 
@@ -1273,6 +1332,16 @@ class ProjectViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
             project_id=instance.pk,
         )
         instance.delete()
+
+    @action(detail=False, methods=["get"], url_path="manager-options")
+    def manager_options(self, request: Request) -> Response:
+        organization_id = request.query_params.get("organization")
+        if not organization_id:
+            return api_response([], message="Organization is required.")
+        return api_response(
+            _organization_user_options(organization_id),
+            message="Eligible project managers.",
+        )
 
     @action(detail=True, methods=["get"], url_path="progress")
     def progress(self, request: Request, pk=None) -> Response:

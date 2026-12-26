@@ -8,7 +8,11 @@ also make it so that is will be like a task checklist we check off after we veri
 
 
 
-sudo docker exec -it backend-ydxrlf11fextpkwvjepzgxfn-20261223T052223 python manage.py makemigrations
+sudo docker exec -it backend-ydxrlf11fextpkwvjepzgxfn-20261224T073647 python manage.py makemigrations
 
 
 ----
+
+
+
+take a look at this project and let me know what you think.. no just the .md filrs.. but the .md file will give you context too on what we are working on.. bsk.prompt.md was the inita prompt from a conversation with an Ai agent and implementation-plan and MASTER-TRACKER.md was from the initial implementation and  EVo and evolution md files are the new implementations we have been working on.. let me know you get the context of what we are working on.. no coding yet

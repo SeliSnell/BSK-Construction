@@ -1694,3 +1694,110 @@ class ProjectManagementAPITests(TestCase):
         )
 
         self.assertEqual(response.status_code, 403)
+
+    def test_project_manager_options_scoped_to_organization_and_permission(self):
+        exec_user = get_user_model().objects.create_user(
+            username="exec-pm-picker",
+            password="Strong-Password-2026!",
+        )
+        RoleAssignment.objects.create(
+            user=exec_user,
+            role=Role.objects.get(code="executive-management"),
+            organization=self.organization,
+        )
+        pm_user = get_user_model().objects.create_user(
+            username="ama-pm",
+            first_name="Ama",
+            last_name="Boateng",
+            password="Strong-Password-2026!",
+        )
+        RoleAssignment.objects.create(
+            user=pm_user,
+            role=Role.objects.get(code="project-manager"),
+            organization=self.organization,
+        )
+        other_user = get_user_model().objects.create_user(
+            username="other-org-pm",
+            password="Strong-Password-2026!",
+        )
+        RoleAssignment.objects.create(
+            user=other_user,
+            role=Role.objects.get(code="project-manager"),
+            organization=self.other_organization,
+        )
+        unassigned_user = get_user_model().objects.create_user(
+            username="investor-no-role",
+            password="Strong-Password-2026!",
+        )
+
+        self.client.force_authenticate(user=exec_user)
+        response = self.client.get(
+            f"/api/projects/manager-options/?organization={self.organization.pk}",
+        )
+        self.assertEqual(response.status_code, 200)
+        usernames = {row["username"] for row in response.data["data"]}
+        self.assertIn("ama-pm", usernames)
+        self.assertIn("exec-pm-picker", usernames)
+        self.assertNotIn("other-org-pm", usernames)
+        self.assertNotIn("investor-no-role", usernames)
+
+        view_only_user = get_user_model().objects.create_user(
+            username="view-only-pm-picker",
+            password="Strong-Password-2026!",
+        )
+        view_role = Role.objects.create(code="projects-view-only", name="Projects View Only")
+        view_role.permissions.add(AccessPermission.objects.get(code="projects-view"))
+        RoleAssignment.objects.create(
+            user=view_only_user,
+            role=view_role,
+            organization=self.organization,
+        )
+        self.client.force_authenticate(user=view_only_user)
+        denied = self.client.get(
+            f"/api/projects/manager-options/?organization={self.organization.pk}",
+        )
+        self.assertEqual(denied.status_code, 403)
+
+    def test_task_assignee_options_scoped_to_project_and_planning_manage(self):
+        engineer = get_user_model().objects.create_user(
+            username="kweku-assignee",
+            first_name="Kweku",
+            last_name="Asante",
+            password="Strong-Password-2026!",
+        )
+        RoleAssignment.objects.create(
+            user=engineer,
+            role=Role.objects.get(code="site-engineer-supervisor"),
+            organization=self.organization,
+        )
+        other_user = get_user_model().objects.create_user(
+            username="other-org-assignee",
+            password="Strong-Password-2026!",
+        )
+        RoleAssignment.objects.create(
+            user=other_user,
+            role=Role.objects.get(code="site-engineer-supervisor"),
+            organization=self.other_organization,
+        )
+        project = Project.objects.create(
+            organization=self.organization,
+            development_phase=self.phase,
+            category=self.category,
+            name="Planning Assignee Project",
+            code="plan-assignee-proj",
+        )
+
+        self.client.force_authenticate(user=self.user)
+        response = self.client.get(
+            f"/api/projects/tasks/assignee-options/?project={project.pk}",
+        )
+        self.assertEqual(response.status_code, 200)
+        usernames = {row["username"] for row in response.data["data"]}
+        self.assertIn("kweku-assignee", usernames)
+        self.assertNotIn("other-org-assignee", usernames)
+
+        self.client.force_authenticate(user=engineer)
+        denied = self.client.get(
+            f"/api/projects/tasks/assignee-options/?project={project.pk}",
+        )
+        self.assertEqual(denied.status_code, 403)

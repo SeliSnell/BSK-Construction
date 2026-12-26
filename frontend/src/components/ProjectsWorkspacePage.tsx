@@ -1,20 +1,24 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
-import { apiList, apiRequest, ApiError, unwrapList } from '../api'
+import { apiDelete, apiList, apiRequest, ApiError, unwrapList } from '../api'
+import { DetailModal } from './DetailModal'
 import { EmptyState } from './Feedback'
 
 type Project = {
   id: string; organization: string; development_phase: string; category: string
-  name: string; code: string; description: string; location: string
+  name: string; code: string; description: string; objectives: string; location: string
+  project_manager: number | null
   status: string; priority: string; approved_budget: string
   start_date: string | null; planned_completion_date: string | null
 }
+type ManagerOption = { id: number; username: string; full_name: string }
 type SiteRecord = {
   id: string; project: string; name: string; code: string; description: string
   location: string; status: 'active' | 'inactive'; created_at: string; updated_at: string
 }
 type Lookup = {
-  id: string; name: string; code?: string; sequence?: number; development?: string
-  phase_count?: number; status?: string; start_date?: string | null; end_date?: string | null
+  id: string; name: string; code?: string; description?: string; location?: string
+  sequence?: number; development?: string; phase_count?: number; status?: string
+  start_date?: string | null; end_date?: string | null
 }
 type WorkspaceRecord = {
   hierarchy?: { development: Lookup; development_phase: Lookup }
@@ -69,12 +73,23 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
   const [categories, setCategories] = useState<Lookup[]>([])
   const [developments, setDevelopments] = useState<Lookup[]>([])
   const [phases, setPhases] = useState<Lookup[]>([])
+  const [managers, setManagers] = useState<ManagerOption[]>([])
   const [developmentId, setDevelopmentId] = useState('')
   const [hierarchyTab, setHierarchyTab] = useState<HierarchyTab>('projects')
   const [hierarchyPhases, setHierarchyPhases] = useState<Lookup[]>([])
   const [showHierarchyForm, setShowHierarchyForm] = useState(false)
+  const [editingHierarchy, setEditingHierarchy] = useState<Lookup | null>(null)
+  const [detailHierarchy, setDetailHierarchy] = useState<{ tab: Exclude<HierarchyTab, 'projects'>; record: Lookup } | null>(null)
   const [selectedProject, setSelectedProject] = useState<Project | null>(null)
+  const [editingProject, setEditingProject] = useState<Project | null>(null)
   const [showForm, setShowForm] = useState(false)
+  const [showInlineCategory, setShowInlineCategory] = useState(false)
+  const [inlineCategoryName, setInlineCategoryName] = useState('')
+  const [inlineCategoryCode, setInlineCategoryCode] = useState('')
+  const [inlineCategorySaving, setInlineCategorySaving] = useState(false)
+  const [selectedCategoryId, setSelectedCategoryId] = useState('')
+  const [selectedPhaseId, setSelectedPhaseId] = useState('')
+  const [selectedManagerId, setSelectedManagerId] = useState('')
   const [loadedOrganizationId, setLoadedOrganizationId] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -122,13 +137,28 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
   }, [organizationId, canViewOrganizationHierarchy, loadHierarchy])
 
   useEffect(() => {
-    if (!developmentId) return
+    if (!organizationId || !canManage) return
     const controller = new AbortController()
-    apiList<Lookup>(`/api/projects/phases/?development=${encodeURIComponent(developmentId)}&page_size=100`, controller.signal)
+    apiRequest<ManagerOption[]>(
+      `/api/projects/manager-options/?organization=${encodeURIComponent(organizationId)}`,
+      { signal: controller.signal },
+    )
+      .then(setManagers)
+      .catch((cause: unknown) => {
+        if (!(cause instanceof DOMException && cause.name === 'AbortError')) setManagers([])
+      })
+    return () => controller.abort()
+  }, [organizationId, canManage])
+
+  useEffect(() => {
+    if (!developmentId || !organizationId) return
+    const controller = new AbortController()
+    const query = `organization=${encodeURIComponent(organizationId)}&development=${encodeURIComponent(developmentId)}&page_size=100`
+    apiList<Lookup>(`/api/projects/phases/?${query}`, controller.signal)
       .then((result) => setPhases(unwrapList(result)))
       .catch((cause: unknown) => { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(errorText(cause)) })
     return () => controller.abort()
-  }, [developmentId])
+  }, [developmentId, organizationId])
 
   const filteredProjects = useMemo(() => {
     const needle = searchTerm.trim().toLowerCase()
@@ -136,38 +166,159 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
   }, [projects, searchTerm])
   const loading = Boolean(organizationId && loadedOrganizationId !== organizationId)
 
-  async function createProject(event: FormEvent<HTMLFormElement>) {
+  function openNewProjectForm() {
+    setEditingProject(null)
+    setDevelopmentId('')
+    setPhases([])
+    setSelectedPhaseId('')
+    setSelectedCategoryId('')
+    setSelectedManagerId('')
+    setShowInlineCategory(false)
+    setShowForm(true)
+    setSelectedProject(null)
+    setError('')
+    setNotice('')
+  }
+
+  function openEditProjectForm(project: Project) {
+    const phase = hierarchyPhases.find((p) => p.id === project.development_phase)
+    setEditingProject(project)
+    setDevelopmentId(phase?.development ?? '')
+    setSelectedPhaseId(project.development_phase)
+    setSelectedCategoryId(project.category)
+    setSelectedManagerId(project.project_manager ? String(project.project_manager) : '')
+    setShowInlineCategory(false)
+    setShowForm(true)
+    setSelectedProject(null)
+    setError('')
+    setNotice('')
+  }
+
+  async function saveInlineCategory() {
+    const name = inlineCategoryName.trim()
+    const code = inlineCategoryCode.trim()
+    if (!name || !code) {
+      setError('Enter both a category name and code.')
+      return
+    }
+    setInlineCategorySaving(true); setError(''); setNotice('')
+    try {
+      const created = await apiRequest<Lookup>('/api/projects/categories/', {
+        method: 'POST',
+        body: JSON.stringify({ organization: organizationId, name, code, description: '' }),
+      })
+      setCategories((current) => [...current, created].sort((a, b) => a.name.localeCompare(b.name)))
+      setSelectedCategoryId(created.id)
+      setInlineCategoryName('')
+      setInlineCategoryCode('')
+      setShowInlineCategory(false)
+      setNotice(`Category "${created.name}" created and selected.`)
+    } catch (cause) {
+      setError(errorText(cause))
+    } finally {
+      setInlineCategorySaving(false)
+    }
+  }
+
+  async function saveProject(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     setError(''); setNotice('')
+    const payload = {
+      organization: organizationId,
+      development_phase: selectedPhaseId || form.get('phase'),
+      category: selectedCategoryId || form.get('category'),
+      name: form.get('name'),
+      code: form.get('code'),
+      location: form.get('location'),
+      description: form.get('description'),
+      objectives: form.get('objectives'),
+      project_manager: form.get('project_manager') ? Number(form.get('project_manager')) : null,
+      status: form.get('status'),
+      priority: form.get('priority'),
+      start_date: form.get('start_date') || null,
+      planned_completion_date: form.get('planned_completion_date') || null,
+      approved_budget: form.get('approved_budget') || '0.00',
+    }
     try {
-      const project = await apiRequest<Project>('/api/projects/', { method: 'POST', body: JSON.stringify({
-        organization: organizationId,
-        development_phase: form.get('phase'), category: form.get('category'),
-        name: form.get('name'), code: form.get('code'), location: form.get('location'),
-        description: form.get('description'), status: form.get('status'), priority: form.get('priority'),
-        start_date: form.get('start_date') || null,
-        planned_completion_date: form.get('planned_completion_date') || null,
-        approved_budget: form.get('approved_budget') || '0.00',
-      }) })
-      setProjects((current) => [project, ...current]); setSelectedProject(project); setShowForm(false); setNotice('Project created.')
+      if (editingProject) {
+        const updated = await apiRequest<Project>(`/api/projects/${editingProject.id}/`, {
+          method: 'PATCH',
+          body: JSON.stringify(payload),
+        })
+        setProjects((current) => current.map((p) => p.id === updated.id ? updated : p))
+        setSelectedProject(updated)
+        setEditingProject(null)
+        setShowForm(false)
+        setNotice('Project updated.')
+      } else {
+        const project = await apiRequest<Project>('/api/projects/', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        })
+        setProjects((current) => [project, ...current])
+        setSelectedProject(project)
+        setShowForm(false)
+        setNotice('Project created.')
+      }
     } catch (cause) { setError(errorText(cause)) }
   }
 
-  async function createHierarchyRecord(event: FormEvent<HTMLFormElement>) {
+  async function deleteProject(project: Project) {
+    if (!window.confirm(`Delete project "${project.name}" (${project.code})? This cannot be undone.`)) return
+    setError(''); setNotice('')
+    try {
+      await apiDelete(`/api/projects/${project.id}/`)
+      setProjects((current) => current.filter((p) => p.id !== project.id))
+      if (selectedProject?.id === project.id) setSelectedProject(null)
+      setNotice('Project deleted.')
+    } catch (cause) { setError(errorText(cause)) }
+  }
+
+  async function saveHierarchyRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     setError(''); setNotice('')
+    const isEdit = Boolean(editingHierarchy)
     try {
       if (hierarchyTab === 'developments') {
-        await apiRequest('/api/projects/developments/', { method: 'POST', body: JSON.stringify({ organization: organizationId, name: form.get('name'), code: form.get('code'), description: form.get('description'), location: form.get('location') }) })
+        await apiRequest(isEdit ? `/api/projects/developments/${editingHierarchy!.id}/` : '/api/projects/developments/', {
+          method: isEdit ? 'PATCH' : 'POST',
+          body: JSON.stringify({ organization: organizationId, name: form.get('name'), code: form.get('code'), description: form.get('description'), location: form.get('location') }),
+        })
       } else if (hierarchyTab === 'phases') {
-        await apiRequest('/api/projects/phases/', { method: 'POST', body: JSON.stringify({ development: form.get('development'), name: form.get('name'), code: form.get('code'), description: form.get('description'), sequence: form.get('sequence'), start_date: form.get('start_date') || null, end_date: form.get('end_date') || null, status: form.get('status') }) })
+        await apiRequest(isEdit ? `/api/projects/phases/${editingHierarchy!.id}/` : '/api/projects/phases/', {
+          method: isEdit ? 'PATCH' : 'POST',
+          body: JSON.stringify({ development: form.get('development'), name: form.get('name'), code: form.get('code'), description: form.get('description'), sequence: form.get('sequence'), start_date: form.get('start_date') || null, end_date: form.get('end_date') || null, status: form.get('status') }),
+        })
       } else {
-        await apiRequest('/api/projects/categories/', { method: 'POST', body: JSON.stringify({ organization: organizationId, name: form.get('name'), code: form.get('code'), description: form.get('description') }) })
+        await apiRequest(isEdit ? `/api/projects/categories/${editingHierarchy!.id}/` : '/api/projects/categories/', {
+          method: isEdit ? 'PATCH' : 'POST',
+          body: JSON.stringify({ organization: organizationId, name: form.get('name'), code: form.get('code'), description: form.get('description') }),
+        })
       }
       setShowHierarchyForm(false)
-      setNotice(hierarchyTab === 'developments' ? 'Development created.' : hierarchyTab === 'phases' ? 'Development phase created.' : 'Project category created.')
+      setEditingHierarchy(null)
+      setNotice(
+        hierarchyTab === 'developments'
+          ? (isEdit ? 'Development updated.' : 'Development created.')
+          : hierarchyTab === 'phases'
+            ? (isEdit ? 'Development phase updated.' : 'Development phase created.')
+            : (isEdit ? 'Project category updated.' : 'Project category created.'),
+      )
+      await loadHierarchy()
+    } catch (cause) { setError(errorText(cause)) }
+  }
+
+  async function deleteHierarchyRecord(tab: Exclude<HierarchyTab, 'projects'>, record: Lookup) {
+    const label = tab === 'developments' ? 'development' : tab === 'phases' ? 'development phase' : 'category'
+    if (!window.confirm(`Delete ${label} "${record.name}"? This cannot be undone.`)) return
+    setError(''); setNotice('')
+    const endpoint = tab === 'developments' ? 'developments' : tab === 'phases' ? 'phases' : 'categories'
+    try {
+      await apiDelete(`/api/projects/${endpoint}/${record.id}/`)
+      if (editingHierarchy?.id === record.id) { setEditingHierarchy(null); setShowHierarchyForm(false) }
+      setNotice(`${label.charAt(0).toUpperCase() + label.slice(1)} deleted.`)
       await loadHierarchy()
     } catch (cause) { setError(errorText(cause)) }
   }
@@ -176,65 +327,86 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
     <div className="projects-page">
       <div className="page-heading">
         <div><span className="eyebrow">{organizationName}</span><h1>Projects</h1><p>Projects and their delivery context from the live project register.</p></div>
-        {canManage && <button className="button-primary" onClick={() => { setShowForm((v) => !v); setSelectedProject(null) }} type="button">{showForm ? 'Close form' : 'New project'}</button>}
+        {canManage && <button className="button-primary" onClick={() => showForm ? setShowForm(false) : openNewProjectForm()} type="button">{showForm ? 'Close form' : 'New project'}</button>}
       </div>
       {error && <div className="api-alert" role="alert">{error}<button onClick={() => void loadProjects()} type="button">Retry</button></div>}
       {notice && <div className="api-notice" role="status">{notice}</div>}
       {!selectedProject && !showForm && canViewOrganizationHierarchy && <div className="module-tabs" role="tablist" aria-label="Project register sections">
-        {(['projects', 'developments', 'phases', 'categories'] as const).map((tab) =>
-          <button aria-selected={hierarchyTab === tab} className={hierarchyTab === tab ? 'active' : ''} key={tab} onClick={() => { setHierarchyTab(tab); setShowHierarchyForm(false); setNotice('') }} role="tab" type="button">
-            {tab === 'projects' ? 'Project register' : tab === 'developments' ? 'Developments' : tab === 'phases' ? 'Development phases' : 'Categories'}
+        {(['categories', 'developments', 'phases', 'projects'] as const).map((tab) =>
+          <button aria-selected={hierarchyTab === tab} className={hierarchyTab === tab ? 'active' : ''} key={tab} onClick={() => { setHierarchyTab(tab); setShowHierarchyForm(false); setEditingHierarchy(null); setNotice('') }} role="tab" type="button">
+            {tab === 'categories' ? 'Categories' : tab === 'developments' ? 'Developments' : tab === 'phases' ? 'Development phases' : 'Project register'}
           </button>
         )}
       </div>}
-      {showForm && <form className="panel api-form" onSubmit={createProject}>
-        <div className="panel-heading"><div><span className="eyebrow">PROJECT SETUP</span><h2>Create project</h2></div></div>
+      {showForm && <form className="panel api-form" key={editingProject?.id ?? 'new-project'} onSubmit={saveProject}>
+        <div className="panel-heading"><div><span className="eyebrow">{editingProject ? 'UPDATE PROJECT' : 'PROJECT SETUP'}</span><h2>{editingProject ? `Edit ${editingProject.name}` : 'Create project'}</h2></div></div>
         <div className="api-form-grid">
-          <label>Project name<input name="name" required maxLength={200} /></label>
-          <label>Project code<input name="code" required maxLength={50} /></label>
-          <label>Development<select onChange={(e) => { setDevelopmentId(e.target.value); setPhases([]) }} required value={developmentId}><option value="">Select development</option>{developments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-          <label>Phase<select name="phase" required disabled={!developmentId}><option value="">Select phase</option>{phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
-          <label>Category<select name="category" required defaultValue=""><option value="">Select category</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
-          <label>Status<select name="status" defaultValue="planning"><option value="planning">Planning</option><option value="in_progress">In progress</option><option value="on_hold">On hold</option><option value="at_risk">At risk</option></select></label>
-          <label>Priority<select name="priority" defaultValue="medium"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label>
-          <label>Approved budget (GHS)<input name="approved_budget" min="0" step="0.01" type="number" defaultValue="0" /></label>
-          <label>Start date<input name="start_date" type="date" /></label>
-          <label>Planned completion<input name="planned_completion_date" type="date" /></label>
-          <label>Location<input name="location" maxLength={255} /></label>
-          <label className="api-form-wide">Description<textarea name="description" rows={3} /></label>
+          <label>Project name<input defaultValue={editingProject?.name ?? ''} name="name" required maxLength={200} /></label>
+          <label>Project code<input defaultValue={editingProject?.code ?? ''} name="code" required maxLength={50} /></label>
+          <label>Development<select onChange={(e) => { setDevelopmentId(e.target.value); setPhases([]); setSelectedPhaseId('') }} required value={developmentId}><option value="">Select development</option>{developments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+          <label>Phase<select name="phase" onChange={(e) => setSelectedPhaseId(e.target.value)} required disabled={!developmentId} value={selectedPhaseId}><option value="">Select phase</option>{phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
+          <label>
+            <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span>Category</span>
+              {canManage && (
+                <button className="text-button" onClick={() => setShowInlineCategory((v) => !v)} type="button" style={{ fontSize: 11 }}>
+                  {showInlineCategory ? 'Close' : '+ Add category'}
+                </button>
+              )}
+            </span>
+            <select name="category" onChange={(e) => setSelectedCategoryId(e.target.value)} required value={selectedCategoryId}><option value="">Select category</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          </label>
+          {showInlineCategory && canManage && (
+            <div className="api-form-wide" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, padding: 12, border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel-bg-raised)' }}>
+              <label>New category name<input value={inlineCategoryName} onChange={(e) => setInlineCategoryName(e.target.value)} maxLength={200} placeholder="e.g. Road Construction" /></label>
+              <label>Category code<input value={inlineCategoryCode} onChange={(e) => setInlineCategoryCode(e.target.value)} maxLength={50} placeholder="e.g. road-construction" /></label>
+              <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+                <button className="button-primary" disabled={inlineCategorySaving} onClick={() => void saveInlineCategory()} type="button">{inlineCategorySaving ? 'Adding…' : 'Save category'}</button>
+              </div>
+            </div>
+          )}
+          <label>Status<select name="status" defaultValue={editingProject?.status ?? 'planning'}><option value="planning">Planning</option><option value="in_progress">In progress</option><option value="on_hold">On hold</option><option value="at_risk">At risk</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>
+          <label>Priority<select name="priority" defaultValue={editingProject?.priority ?? 'medium'}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label>
+          <label>Approved budget (GHS)<input name="approved_budget" min="0" step="0.01" type="number" defaultValue={editingProject?.approved_budget ?? '0'} /></label>
+          <label>Start date<input defaultValue={editingProject?.start_date ?? ''} name="start_date" type="date" /></label>
+          <label>Planned completion<input defaultValue={editingProject?.planned_completion_date ?? ''} name="planned_completion_date" type="date" /></label>
+          <label>Project manager<select name="project_manager" onChange={(e) => setSelectedManagerId(e.target.value)} value={selectedManagerId}><option value="">Unassigned</option>{managers.map((m) => <option key={m.id} value={m.id}>{m.full_name} ({m.username})</option>)}</select></label>
+          <label>Location<input defaultValue={editingProject?.location ?? ''} name="location" maxLength={255} /></label>
+          <label className="api-form-wide">Objectives<textarea defaultValue={editingProject?.objectives ?? ''} name="objectives" rows={2} /></label>
+          <label className="api-form-wide">Description<textarea defaultValue={editingProject?.description ?? ''} name="description" rows={3} /></label>
         </div>
-        <div className="api-form-actions"><button className="button-secondary" onClick={() => setShowForm(false)} type="button">Cancel</button><button className="button-primary" type="submit">Create project</button></div>
+        <div className="api-form-actions"><button className="button-secondary" onClick={() => { setShowForm(false); setEditingProject(null) }} type="button">Cancel</button><button className="button-primary" type="submit">{editingProject ? 'Save changes' : 'Create project'}</button></div>
       </form>}
       {selectedProject ? (
-        <ProjectDetail project={selectedProject} canPlan={canPlan} canManage={canManage} canViewIssues={canViewIssues} onBack={() => setSelectedProject(null)} />
+        <ProjectDetail project={selectedProject} canPlan={canPlan} canManage={canManage} canViewIssues={canViewIssues} onBack={() => setSelectedProject(null)} onEdit={() => openEditProjectForm(selectedProject)} onDelete={() => void deleteProject(selectedProject)} />
       ) : hierarchyTab !== 'projects' ? (
         <section className="panel projects-directory">
           <div className="panel-heading">
             <div><span className="eyebrow">PROJECT HIERARCHY</span><h2>{hierarchyTab === 'developments' ? 'Developments' : hierarchyTab === 'phases' ? 'Development phases' : 'Project categories'}</h2></div>
-            {canManage && <button className="button-primary" onClick={() => setShowHierarchyForm((o) => !o)} type="button">{showHierarchyForm ? 'Close form' : hierarchyTab === 'developments' ? 'New development' : hierarchyTab === 'phases' ? 'New phase' : 'New category'}</button>}
+            {canManage && <button className="button-primary" onClick={() => { setEditingHierarchy(null); setShowHierarchyForm((o) => !o) }} type="button">{showHierarchyForm ? 'Close form' : hierarchyTab === 'developments' ? 'New development' : hierarchyTab === 'phases' ? 'New phase' : 'New category'}</button>}
           </div>
-          {showHierarchyForm && canManage && <form className="api-form hierarchy-form" onSubmit={createHierarchyRecord}>
+          {showHierarchyForm && canManage && <form className="api-form hierarchy-form" key={editingHierarchy?.id ?? `new-${hierarchyTab}`} onSubmit={saveHierarchyRecord}>
             <div className="api-form-grid">
-              {hierarchyTab === 'phases' && <label>Development<select name="development" required defaultValue=""><option value="">Select development</option>{developments.map((d) => <option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}</select></label>}
-              <label>Name<input name="name" required maxLength={200} /></label>
-              <label>Code<input name="code" required maxLength={50} /></label>
-              {hierarchyTab === 'developments' && <label>Location<input name="location" maxLength={255} /></label>}
-              {hierarchyTab === 'phases' && <><label>Sequence<input name="sequence" required min="1" type="number" defaultValue="1" /></label><label>Status<select name="status" defaultValue="planned"><option value="planned">Planned</option><option value="active">Active</option><option value="on_hold">On hold</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label><label>Start date<input name="start_date" type="date" /></label><label>End date<input name="end_date" type="date" /></label></>}
-              <label className="api-form-wide">Description<textarea name="description" rows={2} /></label>
+              {hierarchyTab === 'phases' && <label>Development<select name="development" required defaultValue={editingHierarchy?.development ?? ''}><option value="">Select development</option>{developments.map((d) => <option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}</select></label>}
+              <label>Name<input defaultValue={editingHierarchy?.name ?? ''} name="name" required maxLength={200} /></label>
+              <label>Code<input defaultValue={editingHierarchy?.code ?? ''} name="code" required maxLength={50} /></label>
+              {hierarchyTab === 'developments' && <label>Location<input defaultValue={editingHierarchy?.location ?? ''} name="location" maxLength={255} /></label>}
+              {hierarchyTab === 'phases' && <><label>Sequence<input name="sequence" required min="1" type="number" defaultValue={editingHierarchy?.sequence ?? 1} /></label><label>Status<select name="status" defaultValue={editingHierarchy?.status ?? 'planned'}><option value="planned">Planned</option><option value="active">Active</option><option value="on_hold">On hold</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label><label>Start date<input defaultValue={editingHierarchy?.start_date ?? ''} name="start_date" type="date" /></label><label>End date<input defaultValue={editingHierarchy?.end_date ?? ''} name="end_date" type="date" /></label></>}
+              <label className="api-form-wide">Description<textarea defaultValue={editingHierarchy?.description ?? ''} name="description" rows={2} /></label>
             </div>
-            <div className="api-form-actions"><button className="button-secondary" onClick={() => setShowHierarchyForm(false)} type="button">Cancel</button><button className="button-primary" type="submit">Save record</button></div>
+            <div className="api-form-actions"><button className="button-secondary" onClick={() => { setShowHierarchyForm(false); setEditingHierarchy(null) }} type="button">Cancel</button><button className="button-primary" type="submit">{editingHierarchy ? 'Save changes' : 'Save record'}</button></div>
           </form>}
           {hierarchyTab === 'developments' ? (
             <div className="hierarchy-grid">
-              {developments.length ? developments.map((d) => <article className="hierarchy-card" key={d.id}><span className="eyebrow">{d.code}</span><h3>{d.name}</h3><p>{d.phase_count ? `${d.phase_count} phase(s)` : 'No phases recorded'}</p></article>) : <EmptyState description="Create a development to begin the project hierarchy." icon="projects" title="No developments" />}
+              {developments.length ? developments.map((d) => <article className="hierarchy-card" key={d.id}><span className="eyebrow">{d.code}</span><h3>{d.name}</h3><p>{d.phase_count ? `${d.phase_count} phase(s)` : 'No phases recorded'}</p><div className="row-actions" style={{ marginTop: 10 }}><button className="text-button" onClick={() => setDetailHierarchy({ tab: 'developments', record: d })} type="button">View</button>{canManage && <button className="text-button" onClick={() => { setEditingHierarchy(d); setShowHierarchyForm(true); setNotice('') }} type="button">Edit</button>}{canManage && <button className="text-button danger-text" onClick={() => void deleteHierarchyRecord('developments', d)} type="button">Delete</button>}</div></article>) : <EmptyState description="Create a development to begin the project hierarchy." icon="projects" title="No developments" />}
             </div>
           ) : hierarchyTab === 'phases' ? (
             <div className="table-scroll">
-              {hierarchyPhases.length ? <table className="project-table expanded"><thead><tr><th>Sequence</th><th>Phase</th><th>Status</th><th>Start</th><th>End</th></tr></thead><tbody>{hierarchyPhases.map((p) => <tr key={p.id}><td>{p.sequence ?? '—'}</td><td>{p.name}<div className="project-meta">{p.code}</div></td><td>{p.status?.replaceAll('_', ' ') ?? 'planned'}</td><td>{p.start_date || '—'}</td><td>{p.end_date || '—'}</td></tr>)}</tbody></table> : <EmptyState description="Create phases for a development to organize projects." icon="planning" title="No development phases" />}
+              {hierarchyPhases.length ? <table className="project-table expanded"><thead><tr><th>Sequence</th><th>Phase</th><th>Status</th><th>Start</th><th>End</th><th>Actions</th></tr></thead><tbody>{hierarchyPhases.map((p) => <tr key={p.id}><td>{p.sequence ?? '—'}</td><td><button className="project-link" onClick={() => setDetailHierarchy({ tab: 'phases', record: p })} type="button">{p.name}</button><div className="project-meta">{p.code}</div></td><td>{p.status?.replaceAll('_', ' ') ?? 'planned'}</td><td>{p.start_date || '—'}</td><td>{p.end_date || '—'}</td><td><div className="row-actions"><button className="text-button" onClick={() => setDetailHierarchy({ tab: 'phases', record: p })} type="button">View</button>{canManage && <button className="text-button" onClick={() => { setEditingHierarchy(p); setShowHierarchyForm(true); setNotice('') }} type="button">Edit</button>}{canManage && <button className="text-button danger-text" onClick={() => void deleteHierarchyRecord('phases', p)} type="button">Delete</button>}</div></td></tr>)}</tbody></table> : <EmptyState description="Create phases for a development to organize projects." icon="planning" title="No development phases" />}
             </div>
           ) : (
             <div className="hierarchy-grid">
-              {categories.length ? categories.map((c) => <article className="hierarchy-card" key={c.id}><span className="eyebrow">{c.code}</span><h3>{c.name}</h3></article>) : <EmptyState description="Create configurable categories for project classification." icon="layers" title="No project categories" />}
+              {categories.length ? categories.map((c) => <article className="hierarchy-card" key={c.id}><span className="eyebrow">{c.code}</span><h3>{c.name}</h3><div className="row-actions" style={{ marginTop: 10 }}><button className="text-button" onClick={() => setDetailHierarchy({ tab: 'categories', record: c })} type="button">View</button>{canManage && <button className="text-button" onClick={() => { setEditingHierarchy(c); setShowHierarchyForm(true); setNotice('') }} type="button">Edit</button>}{canManage && <button className="text-button danger-text" onClick={() => void deleteHierarchyRecord('categories', c)} type="button">Delete</button>}</div></article>) : <EmptyState description="Create configurable categories for project classification." icon="layers" title="No project categories" />}
             </div>
           )}
         </section>
@@ -242,27 +414,69 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
         <section className="panel projects-directory">
           <div className="panel-heading"><div><span className="eyebrow">PROJECT REGISTER</span><h2>{organizationName}</h2></div><span className="record-count">{projects.length} records</span></div>
           {loading ? <p className="api-loading">Loading projects…</p> : filteredProjects.length ? (
-            <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Project</th><th>Status</th><th>Priority</th><th>Approved budget</th><th>Planned finish</th><th /></tr></thead><tbody>
+            <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Project</th><th>Status</th><th>Priority</th><th>Approved budget</th><th>Planned finish</th><th>Actions</th></tr></thead><tbody>
               {filteredProjects.map((project) => <tr key={project.id}>
                 <td><button className="project-link" onClick={() => { setSelectedProject(project); setShowForm(false); setNotice('') }} type="button">{project.name}</button><div className="project-meta">{project.code}{project.location && ` · ${project.location}`}</div></td>
                 <td><span className={`status-badge ${project.status}`}>{project.status.replaceAll('_', ' ')}</span></td>
                 <td>{project.priority}</td>
                 <td>GHS {Number(project.approved_budget).toLocaleString('en-GH', { minimumFractionDigits: 2 })}</td>
                 <td>{project.planned_completion_date || 'Not set'}</td>
-                <td><button className="text-button" onClick={() => setSelectedProject(project)} type="button">Open</button></td>
+                <td><div className="row-actions">
+                  <button className="text-button" onClick={() => setSelectedProject(project)} type="button">Open</button>
+                  {canManage && <button className="text-button" onClick={() => openEditProjectForm(project)} type="button">Edit</button>}
+                  {canManage && <button className="text-button danger-text" onClick={() => void deleteProject(project)} type="button">Delete</button>}
+                </div></td>
               </tr>)}
             </tbody></table></div>
           ) : <EmptyState description="No project records are available in this organization yet." icon="projects" title="No projects found" />}
         </section>
       )}
+      <DetailModal
+        open={Boolean(detailHierarchy)}
+        eyebrow={detailHierarchy?.tab === 'developments' ? 'DEVELOPMENT' : detailHierarchy?.tab === 'phases' ? 'DEVELOPMENT PHASE' : 'PROJECT CATEGORY'}
+        title={detailHierarchy?.record.name ?? ''}
+        subtitle={detailHierarchy?.record.code ? `Code: ${detailHierarchy.record.code}` : undefined}
+        fields={detailHierarchy?.tab === 'developments'
+          ? [
+            { label: 'Code', value: detailHierarchy.record.code ?? '—' },
+            { label: 'Location', value: detailHierarchy.record.location || 'Not set' },
+            { label: 'Phases', value: String(detailHierarchy.record.phase_count ?? 0) },
+          ]
+          : detailHierarchy?.tab === 'phases'
+            ? [
+              { label: 'Development', value: developments.find((d) => d.id === detailHierarchy.record.development)?.name ?? '—' },
+              { label: 'Sequence', value: String(detailHierarchy.record.sequence ?? '—') },
+              { label: 'Status', value: (detailHierarchy.record.status ?? 'planned').replaceAll('_', ' ') },
+              { label: 'Start date', value: detailHierarchy.record.start_date || 'Not set' },
+              { label: 'End date', value: detailHierarchy.record.end_date || 'Not set' },
+            ]
+            : [{ label: 'Code', value: detailHierarchy?.record.code ?? '—' }]}
+        description={detailHierarchy?.record.description ?? ''}
+        actions={detailHierarchy && canManage ? (
+          <button
+            className="button-primary"
+            onClick={() => {
+              setHierarchyTab(detailHierarchy.tab)
+              setEditingHierarchy(detailHierarchy.record)
+              setShowHierarchyForm(true)
+              setDetailHierarchy(null)
+            }}
+            type="button"
+          >
+            Edit
+          </button>
+        ) : undefined}
+        onClose={() => setDetailHierarchy(null)}
+      />
     </div>
   )
 }
 
 // ─── Project Detail ──────────────────────────────────────────────────────────
 
-function ProjectDetail({ project, canPlan, canManage, canViewIssues, onBack }: {
-  project: Project; canPlan: boolean; canManage: boolean; canViewIssues: boolean; onBack: () => void
+function ProjectDetail({ project, canPlan, canManage, canViewIssues, onBack, onEdit, onDelete }: {
+  project: Project; canPlan: boolean; canManage: boolean; canViewIssues: boolean
+  onBack: () => void; onEdit: () => void; onDelete: () => void
 }) {
   const [progress, setProgress] = useState<Record<string, unknown> | null>(null)
   const [schedule, setSchedule] = useState<Record<string, unknown> | null>(null)
@@ -276,6 +490,7 @@ function ProjectDetail({ project, canPlan, canManage, canViewIssues, onBack }: {
   const [siteLoading, setSiteLoading] = useState(true)
   const [siteSaving, setSiteSaving] = useState(false)
   const [siteNotice, setSiteNotice] = useState('')
+  const [detailSite, setDetailSite] = useState<SiteRecord | null>(null)
   const [error, setError] = useState('')
 
   // Module expansion state
@@ -399,6 +614,17 @@ function ProjectDetail({ project, canPlan, canManage, canViewIssues, onBack }: {
     } catch (cause) { setError(errorText(cause)) }
   }
 
+  async function deleteSite(site: SiteRecord) {
+    if (!window.confirm(`Delete site "${site.name}" (${site.code})? If operational records reference this site, deactivate it instead.`)) return
+    setError(''); setSiteNotice('')
+    try {
+      await apiDelete(`/api/projects/sites/${site.id}/`)
+      setSites((cur) => cur.filter((s) => s.id !== site.id))
+      if (selectedSiteId === site.id) setSelectedSiteId(sites.find((s) => s.id !== site.id && s.status === 'active')?.id ?? '')
+      setSiteNotice('Site deleted.')
+    } catch (cause) { setError(errorText(cause)) }
+  }
+
   const selectedSite = sites.find((s) => s.id === selectedSiteId)
   const today = new Date().toISOString().slice(0, 10)
 
@@ -517,9 +743,14 @@ function ProjectDetail({ project, canPlan, canManage, canViewIssues, onBack }: {
   return <section className="panel project-detail">
     <div className="panel-heading">
       <div><span className="eyebrow">{project.code}</span><h2>{project.name}</h2></div>
-      <button className="button-secondary" onClick={onBack} type="button">Back to projects</button>
+      <div className="row-actions">
+        {canManage && <button className="button-secondary" onClick={onEdit} type="button">Edit project</button>}
+        {canManage && <button className="button-secondary danger-text" onClick={onDelete} type="button">Delete</button>}
+        <button className="button-secondary" onClick={onBack} type="button">Back to projects</button>
+      </div>
     </div>
     <p>{project.description || 'No project description provided.'}</p>
+    {project.objectives && <p><strong>Objectives:</strong> {project.objectives}</p>}
     <div className="project-facts">
       <span><small>Status</small>{project.status.replaceAll('_', ' ')}</span>
       <span><small>Priority</small>{project.priority}</span>
@@ -648,19 +879,48 @@ function ProjectDetail({ project, canPlan, canManage, canViewIssues, onBack }: {
           </select>
         </label>
         {selectedSite && <div className="project-facts"><span><small>Site</small>{selectedSite.name}</span><span><small>Code</small>{selectedSite.code}</span><span><small>Status</small>{selectedSite.status}</span><span><small>Location</small>{selectedSite.location || 'Not set'}</span></div>}
-        <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Site</th><th>Location</th><th>Status</th><th>Updated</th>{canManage && <th>Actions</th>}</tr></thead><tbody>
+        <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>Site</th><th>Location</th><th>Status</th><th>Updated</th><th>Actions</th></tr></thead><tbody>
           {sites.map((s) => <tr key={s.id}>
-            <td><button className="project-link" onClick={() => setSelectedSiteId(s.id)} type="button">{s.name}</button><div className="project-meta">{s.code}</div></td>
+            <td><button className="project-link" onClick={() => setDetailSite(s)} type="button">{s.name}</button><div className="project-meta">{s.code}</div></td>
             <td>{s.location || '—'}</td>
             <td><span className={`status-badge ${s.status}`}>{s.status}</span></td>
             <td>{new Date(s.updated_at).toLocaleDateString()}</td>
-            {canManage && <td><div className="row-actions">
-              <button className="text-button" onClick={() => { setEditingSite(s); setShowSiteForm(true); setSiteNotice('') }} type="button">Edit</button>
-              <button className="text-button" onClick={() => void toggleSiteStatus(s)} type="button">{s.status === 'active' ? 'Deactivate' : 'Reactivate'}</button>
-            </div></td>}
+            <td><div className="row-actions">
+              <button className="text-button" onClick={() => setDetailSite(s)} type="button">View</button>
+              {canManage && <button className="text-button" onClick={() => { setEditingSite(s); setShowSiteForm(true); setSiteNotice('') }} type="button">Edit</button>}
+              {canManage && <button className="text-button" onClick={() => void toggleSiteStatus(s)} type="button">{s.status === 'active' ? 'Deactivate' : 'Reactivate'}</button>}
+              {canManage && <button className="text-button danger-text" onClick={() => void deleteSite(s)} type="button">Delete</button>}
+            </div></td>
           </tr>)}
         </tbody></table></div>
       </> : <EmptyState description={canManage ? 'Add verified work areas to this project. Existing project records remain available without a site assignment.' : 'No sites have been configured for this project yet.'} icon="site" title="No sites configured" />}
     </section>
+    <DetailModal
+      open={Boolean(detailSite)}
+      eyebrow="PROJECT SITE"
+      title={detailSite?.name ?? ''}
+      subtitle={detailSite ? `Code: ${detailSite.code}` : undefined}
+      fields={detailSite ? [
+        { label: 'Project', value: project.name },
+        { label: 'Status', value: <span className={`status-badge ${detailSite.status}`}>{detailSite.status}</span> },
+        { label: 'Location', value: detailSite.location || 'Not set' },
+        { label: 'Updated', value: new Date(detailSite.updated_at).toLocaleDateString() },
+      ] : []}
+      description={detailSite?.description ?? ''}
+      actions={detailSite && canManage ? (
+        <button
+          className="button-primary"
+          onClick={() => {
+            setEditingSite(detailSite)
+            setShowSiteForm(true)
+            setDetailSite(null)
+          }}
+          type="button"
+        >
+          Edit site
+        </button>
+      ) : undefined}
+      onClose={() => setDetailSite(null)}
+    />
   </section>
 }

@@ -338,6 +338,7 @@ class TaskSerializer(serializers.ModelSerializer):
         allow_null=True,
         required=False,
     )
+    assigned_to_name = serializers.SerializerMethodField()
     reviewed_progress_percent = serializers.SerializerMethodField(
         help_text=(
             "Percentage derived from PM-accepted site-report activity quantities "
@@ -357,6 +358,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "description",
             "sequence",
             "assigned_to",
+            "assigned_to_name",
             "status",
             "priority",
             "start_date",
@@ -375,10 +377,17 @@ class TaskSerializer(serializers.ModelSerializer):
         )
         read_only_fields = (
             "id",
+            "assigned_to_name",
             "reviewed_progress_percent",
             "created_at",
             "updated_at",
         )
+
+    def get_assigned_to_name(self, task):
+        user = task.assigned_to
+        if user is None:
+            return None
+        return f"{user.first_name} {user.last_name}".strip() or user.username
 
     def get_reviewed_progress_percent(self, task):
         from .progress import reviewed_progress_for_task
