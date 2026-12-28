@@ -403,6 +403,7 @@ class Task(models.Model):
     planned_completion_date = models.DateField(null=True, blank=True)
     actual_completion_date = models.DateField(null=True, blank=True)
     progress_percent = models.PositiveSmallIntegerField(default=0)
+    progress_note = models.TextField(blank=True)
     planned_quantity = models.DecimalField(
         max_digits=14,
         decimal_places=3,

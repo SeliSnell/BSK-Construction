@@ -22,7 +22,7 @@ SEEDED_ROLE_PERMISSIONS = {
     "project-manager": {
         "projects-view", "projects-manage", "planning-view", "planning-manage",
         "site-reports-review", "workforce-view", "workforce-manage", "contractors-view",
-        "contractors-manage", "procurement-view", "inventory-view", "finance-view",
+        "contractors-manage", "procurement-view", "procurement-manage", "inventory-view", "finance-view",
         "purchase-requests-submit", "payments-submit", "issues-view", "issues-manage",
         "quality-view", "quality-manage", "documents-view", "documents-manage", "reports-view",
         "equipment-view", "equipment-manage", "materials-consumption-view",
@@ -42,8 +42,8 @@ SEEDED_ROLE_PERMISSIONS = {
         "goods-receive",
     },
     "finance-officer": {
-        "projects-view", "finance-view", "finance-manage", "payments-submit", "payments-approve",
-        "budgets-approve", "approvals-review", "documents-view", "documents-manage", "reports-view",
+        "projects-view", "finance-view", "finance-manage", "payments-submit",
+        "documents-view", "documents-manage", "reports-view",
     },
     "contractor-subcontractor": {
         "projects-view", "planning-view", "tasks-progress-submit", "contracts-view", "issues-view",
@@ -123,7 +123,7 @@ class SeededRolePermissionMatrixTests(TestCase):
                 "executive-management", "project-manager", "finance-officer",
             },
             "/api/finance/approval-requests/": {
-                "executive-management", "project-manager", "finance-officer",
+                "executive-management",
             },
             "/api/issues/issues/": {
                 "executive-management", "project-manager", "site-engineer-supervisor",

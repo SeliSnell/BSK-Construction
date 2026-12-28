@@ -366,6 +366,7 @@ class TaskSerializer(serializers.ModelSerializer):
             "actual_completion_date",
             # claimed progress (manually entered; formerly just 'progress_percent')
             "progress_percent",
+            "progress_note",
             # measurable scope
             "planned_quantity",
             "planned_unit",

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, apiRequest, login } from '../api'
+import { markCodeManual, suggestUsername } from '../formHelpers'
 
 type LoginPageProps = { onAuthenticated: () => void }
 type SignupOptions = { enabled: boolean; organizations: { id: string; code: string; name: string }[]; projects: { id: string; organization_id: string; code: string; name: string }[]; roles: { code: string; name: string; description: string }[] }
@@ -63,10 +64,24 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
         <span className="eyebrow">BSK CITY</span>
         <h1>Create your account</h1>
         <p>Choose your organization and work role. Administrator access is provisioned separately.</p>
-        <label className="login-field">First name<input autoComplete="given-name" name="first_name" required /></label>
-        <label className="login-field">Last name<input autoComplete="family-name" name="last_name" required /></label>
+        <label className="login-field">First name<input autoComplete="given-name" name="first_name" onChange={(e) => {
+          const form = e.currentTarget.form
+          const userInput = form?.elements.namedItem('username')
+          const lastInput = form?.elements.namedItem('last_name')
+          if (userInput instanceof HTMLInputElement && userInput.dataset.manual !== 'true') {
+            userInput.value = suggestUsername(e.target.value, lastInput instanceof HTMLInputElement ? lastInput.value : '')
+          }
+        }} required /></label>
+        <label className="login-field">Last name<input autoComplete="family-name" name="last_name" onChange={(e) => {
+          const form = e.currentTarget.form
+          const userInput = form?.elements.namedItem('username')
+          const firstInput = form?.elements.namedItem('first_name')
+          if (userInput instanceof HTMLInputElement && userInput.dataset.manual !== 'true') {
+            userInput.value = suggestUsername(firstInput instanceof HTMLInputElement ? firstInput.value : '', e.target.value)
+          }
+        }} required /></label>
         <label className="login-field">Email<input autoComplete="email" name="email" required type="email" /></label>
-        <label className="login-field">Username<input autoComplete="username" name="username" required /></label>
+        <label className="login-field">Username<input autoComplete="username" name="username" onChange={(e) => markCodeManual(e.currentTarget)} required /></label>
         <label className="login-field">Organization<select name="organization" onChange={(event) => { setSignupOrganization(event.target.value); setSignupProject('') }} required value={signupOrganization}><option value="">Choose organization</option>{signupOptions?.organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select>
         </label>
         <label className="login-field">User type<select name="role" onChange={(event) => { setSignupRole(event.target.value); setSignupProject('') }} required value={signupRole}><option value="">Choose user type</option>{signupOptions?.roles.map((role) => <option key={role.code} value={role.code}>{role.name}</option>)}</select>

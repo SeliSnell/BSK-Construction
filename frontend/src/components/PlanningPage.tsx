@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import { apiDelete, apiList, apiRequest, ApiError, unwrapList } from '../api'
+import { markCodeManual, suggestCodeFromName, todayLocalIso } from '../formHelpers'
 import { DetailModal, type DetailField } from './DetailModal'
 import { EmptyState } from './Feedback'
 import { Icon } from './Icon'
@@ -13,7 +14,7 @@ type Package = {
 type Task = {
   id: string; project: string; work_package: string; name: string; code: string
   description: string; sequence: number; assigned_to: number | null; assigned_to_name?: string | null
-  status: string; priority: string; progress_percent: number; start_date: string | null
+  status: string; priority: string; progress_percent: number; progress_note?: string; start_date: string | null
   planned_completion_date: string | null
 }
 type Milestone = {
@@ -33,7 +34,7 @@ type MilestoneDisclosure = {
 type Dependency = { id: string; predecessor: string; successor: string; dependency_type: string; lag_days: number }
 type Schedule = {
   work_packages: { id: string; name: string; code: string; status: string; sequence: number; start_date: string | null; planned_completion_date: string | null; weight: string | null }[]
-  tasks: { id: string; work_package_id: string; name: string; code: string; status: string; priority: string; sequence: number; start_date: string | null; planned_completion_date: string | null; progress_percent: number; planned_quantity: string | null; planned_unit: string }[]
+  tasks: { id: string; work_package_id: string; name: string; code: string; status: string; priority: string; sequence: number; start_date: string | null; planned_completion_date: string | null; progress_percent: number; progress_note?: string; planned_quantity: string | null; planned_unit: string }[]
   milestones: { id: string; name: string; code: string; target_date: string; achieved_date: string | null; status: string }[]
   dependencies: { id: string; predecessor_id: string; successor_id: string; dependency_type: string; lag_days: number }[]
   schedule_condition: 'on_track' | 'at_risk' | 'delayed' | null
@@ -254,10 +255,14 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
 
   const projectName = (id: string) => projects.find((item) => item.id === id)?.name ?? 'Project'
   const taskName = (id: string) => tasks.find((item) => item.id === id)?.name ?? 'Task'
-  const selectedRows = tab === 'packages' ? packages.length
-    : tab === 'tasks' ? tasks.length
-    : tab === 'dependencies' ? dependencies.length
-    : tab === 'milestones' ? milestones.length
+  const projectDependencies = dependencies.filter((item) =>
+    tasks.find((task) => task.id === item.predecessor)?.project === selectedProjectId
+    && tasks.find((task) => task.id === item.successor)?.project === selectedProjectId
+  )
+  const selectedRows = tab === 'packages' ? packages.filter((item) => item.project === selectedProjectId).length
+    : tab === 'tasks' ? tasks.filter((item) => item.project === selectedProjectId).length
+    : tab === 'dependencies' ? projectDependencies.length
+    : tab === 'milestones' ? milestones.filter((item) => item.project === selectedProjectId).length
     : (schedule?.tasks.length ?? 0)
 
   return <div className="workspace-module">
@@ -289,24 +294,25 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
         </>}
         {tab === 'milestones' && <label>Work package (optional)<select name="work_package" defaultValue={editingMilestone?.work_package ?? ''}><option value="">Project milestone</option>{packages.filter((item) => !formProjectId || item.project === formProjectId).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
         {tab !== 'dependencies' && <>
-          <label>Name<input defaultValue={tab === 'packages' ? (editingPackage?.name ?? '') : tab === 'tasks' ? (editingTask?.name ?? '') : (editingMilestone?.name ?? '')} name="name" required /></label>
-          <label>Code<input defaultValue={tab === 'packages' ? (editingPackage?.code ?? '') : tab === 'tasks' ? (editingTask?.code ?? '') : (editingMilestone?.code ?? '')} name="code" required /></label>
+          <label>Name<input defaultValue={tab === 'packages' ? (editingPackage?.name ?? '') : tab === 'tasks' ? (editingTask?.name ?? '') : (editingMilestone?.name ?? '')} name="name" onChange={(e) => suggestCodeFromName(e.currentTarget.form, e.target.value, Boolean(editingPackage || editingTask || editingMilestone))} required /></label>
+          <label>Code<input defaultValue={tab === 'packages' ? (editingPackage?.code ?? '') : tab === 'tasks' ? (editingTask?.code ?? '') : (editingMilestone?.code ?? '')} name="code" onChange={(e) => markCodeManual(e.currentTarget)} required /></label>
         </>}
         {tab === 'packages' && <>
-          <label>Sequence<input defaultValue={editingPackage?.sequence ?? 1} name="sequence" min="1" type="number" /></label>
+          <label>Sequence<input defaultValue={editingPackage?.sequence ?? (packages.filter((p) => !formProjectId || p.project === formProjectId).length + 1)} name="sequence" min="1" type="number" /></label>
           <label>Status<select defaultValue={editingPackage?.status ?? 'planned'} name="status"><option value="planned">Planned</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="on_hold">On hold</option><option value="cancelled">Cancelled</option></select></label>
-          <label>Start date<input defaultValue={editingPackage?.start_date ?? ''} name="start_date" type="date" /></label>
+          <label>Start date<input defaultValue={editingPackage?.start_date ?? todayLocalIso()} name="start_date" type="date" /></label>
           <label>Target completion<input defaultValue={editingPackage?.planned_completion_date ?? ''} name="planned_completion_date" type="date" /></label>
           <label>Approved budget (GHS)<input defaultValue={editingPackage?.approved_budget ?? '0'} name="approved_budget" min="0" step="0.01" type="number" /></label>
         </>}
         {tab === 'tasks' && <>
           <label>Assigned to<select name="assigned_to" onChange={(event) => setAssignedTo(event.target.value)} value={assignedTo}><option value="">Unassigned</option>{assignees.map((user) => <option key={user.id} value={user.id}>{user.full_name} ({user.username})</option>)}</select></label>
           <label>Status<select defaultValue={editingTask?.status ?? 'not_started'} name="status"><option value="not_started">Not started</option><option value="in_progress">In progress</option><option value="blocked">Blocked</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>
-          <label>Sequence<input defaultValue={editingTask?.sequence ?? 1} name="sequence" min="1" type="number" /></label>
+          <label>Sequence<input defaultValue={editingTask?.sequence ?? (tasks.filter((t) => !formProjectId || t.project === formProjectId).length + 1)} name="sequence" min="1" type="number" /></label>
           <label>Priority<select defaultValue={editingTask?.priority ?? 'medium'} name="priority"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label>
-          <label>Start date<input defaultValue={editingTask?.start_date ?? ''} name="start_date" type="date" /></label>
+          <label>Start date<input defaultValue={editingTask?.start_date ?? todayLocalIso()} name="start_date" type="date" /></label>
           <label>Target completion<input defaultValue={editingTask?.planned_completion_date ?? ''} name="planned_completion_date" type="date" /></label>
-          <label>Progress (%)<input defaultValue={editingTask?.progress_percent ?? 0} name="progress_percent" min="0" max="100" type="number" /></label>
+          <label>Claimed progress (%)<input defaultValue={editingTask?.progress_percent ?? 0} name="progress_percent" min="0" max="100" type="number" /></label>
+          <label className="api-form-wide">Progress note<textarea defaultValue={editingTask?.progress_note ?? ''} name="progress_note" rows={3} placeholder="Explain the latest claimed progress update" /></label>
         </>}
         {tab === 'milestones' && <>
           <label>Status<select defaultValue={editingMilestone?.status ?? 'planned'} name="status"><option value="planned">Planned</option><option value="achieved">Achieved</option><option value="at_risk">At risk</option><option value="delayed">Delayed</option><option value="cancelled">Cancelled</option></select></label>
@@ -317,6 +323,23 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
       </div>
       <div className="api-form-actions"><button className="button-secondary" onClick={closeForm} type="button">Cancel</button><button className="button-primary" disabled={saving} type="submit">{saving ? 'Saving…' : 'Save record'}</button></div>
     </form>}
+
+    <div className="planning-project-context">
+      <label>Project
+        <select aria-label="Planning project" value={selectedProjectId} onChange={(event) => {
+          const projectId = event.target.value
+          setSelectedProjectId(projectId)
+          setFormProjectId(projectId)
+          setShowForm(false)
+          setEditingPackage(null)
+          setEditingTask(null)
+          setEditingMilestone(null)
+        }}>
+          {projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}
+        </select>
+      </label>
+      {selectedProjectId && <span className="project-meta">Showing {tab === 'schedule' ? 'schedule' : tab} for {projectName(selectedProjectId)}</span>}
+    </div>
 
     {tab === 'schedule' ? <section className="panel schedule-panel">
       <div className="panel-heading">
@@ -355,10 +378,10 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
             : tab === 'dependencies' ? <tr><th>Predecessor</th><th>Successor</th><th>Relationship</th><th>Lag</th><th>Actions</th></tr>
             : <tr><th>Project</th><th>Milestone</th><th>Target date</th><th>Achieved</th><th>Status</th><th>Investor disclosure</th><th>Actions</th></tr>}
         </thead><tbody>
-          {tab === 'packages' && packages.map((item) => <tr key={item.id}><td>{projectName(item.project)}</td><td>{item.sequence}</td><td><button className="project-link" onClick={() => setDetailItem({ kind: 'package', record: item })} type="button">{item.name}</button><span className="project-meta">{item.code}</span></td><td>GHS {Number(item.approved_budget).toLocaleString('en-GH', { minimumFractionDigits: 2 })}</td><td><span className={`status-badge ${item.status}`}>{item.status.replaceAll('_', ' ')}</span></td><td>{item.start_date || '—'}</td><td>{item.planned_completion_date || '—'}</td><td><div className="row-actions"><button className="text-button" onClick={() => setDetailItem({ kind: 'package', record: item })} type="button">View</button>{canManage && <button className="text-button" onClick={() => { setEditingPackage(item); setFormProjectId(item.project); setShowForm(true) }} type="button">Edit</button>}{canManage && <button className="text-button danger-text" onClick={() => void deleteRecord('work-packages', item.id, item.name)} type="button">Delete</button>}</div></td></tr>)}
-          {tab === 'tasks' && tasks.map((item) => <tr key={item.id}><td>{projectName(item.project)}</td><td><button className="project-link" onClick={() => setDetailItem({ kind: 'task', record: item })} type="button">{item.name}</button><span className="project-meta">{item.code}</span></td><td>{packages.find((pkg) => pkg.id === item.work_package)?.name ?? 'Work package'}</td><td>{item.assigned_to_name || 'Unassigned'}</td><td>{item.priority}</td><td>{item.progress_percent}%</td><td>{item.status.replaceAll('_', ' ')}</td><td>{item.planned_completion_date || '—'}</td><td><div className="row-actions"><button className="text-button" onClick={() => setDetailItem({ kind: 'task', record: item })} type="button">View</button>{canManage && <button className="text-button" onClick={() => { setEditingTask(item); setFormProjectId(item.project); setAssignedTo(item.assigned_to ? String(item.assigned_to) : ''); setShowForm(true) }} type="button">Edit</button>}{canManage && <button className="text-button danger-text" onClick={() => void deleteRecord('tasks', item.id, item.name)} type="button">Delete</button>}</div></td></tr>)}
-          {tab === 'dependencies' && dependencies.map((item) => <tr key={item.id}><td>{taskName(item.predecessor)}</td><td>{taskName(item.successor)}</td><td>{item.dependency_type.replaceAll('_', ' ')}</td><td>{item.lag_days} days</td><td><div className="row-actions"><button className="text-button" onClick={() => setDetailItem({ kind: 'dependency', record: item })} type="button">View</button>{canManage && <button className="text-button danger-text" onClick={() => void deleteRecord('task-dependencies', item.id, `${taskName(item.predecessor)} → ${taskName(item.successor)}`)} type="button">Delete</button>}</div></td></tr>)}
-          {tab === 'milestones' && milestones.map((item) => {
+          {tab === 'packages' && packages.filter((item) => item.project === selectedProjectId).map((item) => <tr key={item.id}><td>{projectName(item.project)}</td><td>{item.sequence}</td><td><button className="project-link" onClick={() => setDetailItem({ kind: 'package', record: item })} type="button">{item.name}</button><span className="project-meta">{item.code}</span></td><td>GHS {Number(item.approved_budget).toLocaleString('en-GH', { minimumFractionDigits: 2 })}</td><td><span className={`status-badge ${item.status}`}>{item.status.replaceAll('_', ' ')}</span></td><td>{item.start_date || '—'}</td><td>{item.planned_completion_date || '—'}</td><td><div className="row-actions"><button className="text-button" onClick={() => setDetailItem({ kind: 'package', record: item })} type="button">View</button>{canManage && <button className="text-button" onClick={() => { setEditingPackage(item); setFormProjectId(item.project); setShowForm(true) }} type="button">Edit</button>}{canManage && <button className="text-button danger-text" onClick={() => void deleteRecord('work-packages', item.id, item.name)} type="button">Delete</button>}</div></td></tr>)}
+          {tab === 'tasks' && tasks.filter((item) => item.project === selectedProjectId).map((item) => <tr key={item.id}><td>{projectName(item.project)}</td><td><button className="project-link" onClick={() => setDetailItem({ kind: 'task', record: item })} type="button">{item.name}</button><span className="project-meta">{item.code}</span></td><td>{packages.find((pkg) => pkg.id === item.work_package)?.name ?? 'Work package'}</td><td>{item.assigned_to_name || 'Unassigned'}</td><td>{item.priority}</td><td>{item.progress_percent}%</td><td>{item.status.replaceAll('_', ' ')}</td><td>{item.planned_completion_date || '—'}</td><td><div className="row-actions"><button className="text-button" onClick={() => setDetailItem({ kind: 'task', record: item })} type="button">View</button>{canManage && <button className="text-button" onClick={() => { setEditingTask(item); setFormProjectId(item.project); setAssignedTo(item.assigned_to ? String(item.assigned_to) : ''); setShowForm(true) }} type="button">Edit</button>}{canManage && <button className="text-button danger-text" onClick={() => void deleteRecord('tasks', item.id, item.name)} type="button">Delete</button>}</div></td></tr>)}
+          {tab === 'dependencies' && projectDependencies.map((item) => <tr key={item.id}><td>{taskName(item.predecessor)}</td><td>{taskName(item.successor)}</td><td>{item.dependency_type.replaceAll('_', ' ')}</td><td>{item.lag_days} days</td><td><div className="row-actions"><button className="text-button" onClick={() => setDetailItem({ kind: 'dependency', record: item })} type="button">View</button>{canManage && <button className="text-button danger-text" onClick={() => void deleteRecord('task-dependencies', item.id, `${taskName(item.predecessor)} → ${taskName(item.successor)}`)} type="button">Delete</button>}</div></td></tr>)}
+          {tab === 'milestones' && milestones.filter((item) => item.project === selectedProjectId).map((item) => {
             const disclosure = milestoneDisclosures.find((row) => row.milestone === item.id)
             return <tr key={item.id}>
               <td>{projectName(item.project)}</td>
@@ -432,6 +455,7 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
             { label: 'Priority', value: item.priority },
             { label: 'Status', value: item.status.replaceAll('_', ' ') },
             { label: 'Progress (claimed)', value: `${item.progress_percent}%` },
+            { label: 'Progress note', value: item.progress_note || 'No progress note' },
             { label: 'Start date', value: item.start_date || 'Not set' },
             { label: 'Target completion', value: item.planned_completion_date || 'Not set' },
           ]

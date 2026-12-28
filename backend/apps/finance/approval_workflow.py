@@ -109,6 +109,8 @@ def create_approval_request(source, actor):
 
 
 def user_can_decide(user, approval_request):
+    if approval_request.requested_by_id == user.pk:
+        return False
     prefetched_steps = getattr(approval_request, "_prefetched_objects_cache", {}).get("steps")
     if prefetched_steps is None:
         steps = approval_request.steps.filter(

@@ -14,15 +14,18 @@ class MaterialSerializer(serializers.ModelSerializer):
     supplier = serializers.PrimaryKeyRelatedField(
         queryset=Supplier.objects.all(), allow_null=True, required=False
     )
+    supplier_name = serializers.CharField(
+        source="supplier.name", read_only=True, default=None
+    )
 
     class Meta:
         model = Material
         fields = (
-            "id", "organization", "supplier", "code", "name", "category",
+            "id", "organization", "supplier", "supplier_name", "code", "name", "category",
             "description", "unit_of_measure", "unit_cost", "reorder_threshold",
             "status", "created_at", "updated_at",
         )
-        read_only_fields = ("id", "created_at", "updated_at")
+        read_only_fields = ("id", "supplier_name", "created_at", "updated_at")
 
     def validate(self, attrs):
         org = attrs.get("organization", getattr(self.instance, "organization", None))
@@ -54,14 +57,21 @@ class StockLocationSerializer(serializers.ModelSerializer):
     site = serializers.PrimaryKeyRelatedField(
         queryset=Site.objects.all(), allow_null=True, required=False
     )
+    site_name = serializers.CharField(
+        source="site.name", read_only=True, default=None
+    )
+    site_code = serializers.CharField(
+        source="site.code", read_only=True, default=None
+    )
 
     class Meta:
         model = StockLocation
         fields = (
-            "id", "organization", "project", "site", "code", "name", "location_type",
+            "id", "organization", "project", "site", "site_name", "site_code",
+            "code", "name", "location_type",
             "address", "is_active", "created_at", "updated_at",
         )
-        read_only_fields = ("id", "created_at", "updated_at")
+        read_only_fields = ("id", "site_name", "site_code", "created_at", "updated_at")
 
     def validate(self, attrs):
         organization = attrs.get("organization", getattr(self.instance, "organization", None))
@@ -226,15 +236,25 @@ class StockMovementSerializer(serializers.ModelSerializer):
     goods_received_line = serializers.PrimaryKeyRelatedField(read_only=True)
     allocation = serializers.PrimaryKeyRelatedField(read_only=True)
     created_by = serializers.PrimaryKeyRelatedField(read_only=True)
+    created_by_name = serializers.SerializerMethodField()
 
     class Meta:
         model = StockMovement
         fields = (
             "id", "movement_type", "material", "from_location", "to_location",
-            "quantity", "reference", "notes", "goods_received_line", "created_by", "created_at",
+            "quantity", "reference", "notes", "goods_received_line", "created_by",
+            "created_by_name", "created_at",
             "allocation",
         )
-        read_only_fields = ("id", "goods_received_line", "created_by", "created_at")
+        read_only_fields = (
+            "id", "goods_received_line", "created_by", "created_by_name", "created_at",
+        )
+
+    def get_created_by_name(self, obj):
+        user = obj.created_by
+        if user is None:
+            return None
+        return f"{user.first_name} {user.last_name}".strip() or user.username
 
     def validate(self, attrs):
         movement_type = attrs.get("movement_type")
@@ -260,10 +280,10 @@ class StockMovementSerializer(serializers.ModelSerializer):
             if location is not None and material is not None and location.organization_id != material.organization_id:
                 raise serializers.ValidationError({"location": "Material and locations must belong to the same organization."})
         if movement_type == StockMovement.MovementType.TRANSFER and (
-            (source is not None and source.project_id is not None)
-            or (destination is not None and destination.project_id is not None)
+            (source is not None and source.location_type == StockLocation.LocationType.SITE)
+            or (destination is not None and destination.location_type == StockLocation.LocationType.SITE)
         ):
-            raise serializers.ValidationError({"movement_type": "Use the project allocation endpoint for transfers involving a project location."})
+            raise serializers.ValidationError({"movement_type": "Use the project allocation endpoint for transfers involving a project site."})
         quantity = attrs.get("quantity")
         if quantity is not None and quantity <= 0:
             raise serializers.ValidationError({"quantity": "Movement quantity must be greater than zero."})

@@ -1,4 +1,4 @@
-from django.db.models import Q
+from django.db.models import ProtectedError, Q
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import status, viewsets
@@ -417,7 +417,15 @@ class SupplierViewSet(viewsets.ModelViewSet):
         instance.delete()
 
     def destroy(self, request, *args, **kwargs):
-        self.perform_destroy(self.get_object())
+        try:
+            with transaction.atomic():
+                self.perform_destroy(self.get_object())
+        except ProtectedError:
+            return api_response(
+                None,
+                message="This supplier cannot be deleted because it is referenced by materials or purchase orders. Mark it inactive instead.",
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
         return api_response(
             None,
             message="Supplier deleted.",

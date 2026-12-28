@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { apiDelete, apiList, apiRequest, ApiError, unwrapList } from '../api'
+import { markCodeManual, slugifyCode, suggestCodeFromName, todayLocalIso } from '../formHelpers'
 import { DetailModal } from './DetailModal'
 import { EmptyState } from './Feedback'
 
@@ -86,6 +87,7 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
   const [showInlineCategory, setShowInlineCategory] = useState(false)
   const [inlineCategoryName, setInlineCategoryName] = useState('')
   const [inlineCategoryCode, setInlineCategoryCode] = useState('')
+  const [inlineCategoryCodeTouched, setInlineCategoryCodeTouched] = useState(false)
   const [inlineCategorySaving, setInlineCategorySaving] = useState(false)
   const [selectedCategoryId, setSelectedCategoryId] = useState('')
   const [selectedPhaseId, setSelectedPhaseId] = useState('')
@@ -211,6 +213,7 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
       setSelectedCategoryId(created.id)
       setInlineCategoryName('')
       setInlineCategoryCode('')
+      setInlineCategoryCodeTouched(false)
       setShowInlineCategory(false)
       setNotice(`Category "${created.name}" created and selected.`)
     } catch (cause) {
@@ -341,8 +344,8 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
       {showForm && <form className="panel api-form" key={editingProject?.id ?? 'new-project'} onSubmit={saveProject}>
         <div className="panel-heading"><div><span className="eyebrow">{editingProject ? 'UPDATE PROJECT' : 'PROJECT SETUP'}</span><h2>{editingProject ? `Edit ${editingProject.name}` : 'Create project'}</h2></div></div>
         <div className="api-form-grid">
-          <label>Project name<input defaultValue={editingProject?.name ?? ''} name="name" required maxLength={200} /></label>
-          <label>Project code<input defaultValue={editingProject?.code ?? ''} name="code" required maxLength={50} /></label>
+          <label>Project name<input defaultValue={editingProject?.name ?? ''} name="name" onChange={(e) => suggestCodeFromName(e.currentTarget.form, e.target.value, Boolean(editingProject))} required maxLength={200} /></label>
+          <label>Project code<input defaultValue={editingProject?.code ?? ''} name="code" onChange={(e) => markCodeManual(e.currentTarget)} required maxLength={50} /></label>
           <label>Development<select onChange={(e) => { setDevelopmentId(e.target.value); setPhases([]); setSelectedPhaseId('') }} required value={developmentId}><option value="">Select development</option>{developments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
           <label>Phase<select name="phase" onChange={(e) => setSelectedPhaseId(e.target.value)} required disabled={!developmentId} value={selectedPhaseId}><option value="">Select phase</option>{phases.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           <label>
@@ -358,8 +361,8 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
           </label>
           {showInlineCategory && canManage && (
             <div className="api-form-wide" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10, padding: 12, border: '1px solid var(--line)', borderRadius: 8, background: 'var(--panel-bg-raised)' }}>
-              <label>New category name<input value={inlineCategoryName} onChange={(e) => setInlineCategoryName(e.target.value)} maxLength={200} placeholder="e.g. Road Construction" /></label>
-              <label>Category code<input value={inlineCategoryCode} onChange={(e) => setInlineCategoryCode(e.target.value)} maxLength={50} placeholder="e.g. road-construction" /></label>
+              <label>New category name<input value={inlineCategoryName} onChange={(e) => { const next = e.target.value; setInlineCategoryName(next); if (!inlineCategoryCodeTouched) setInlineCategoryCode(slugifyCode(next)) }} maxLength={200} placeholder="e.g. Road Construction" /></label>
+              <label>Category code<input value={inlineCategoryCode} onChange={(e) => { setInlineCategoryCodeTouched(true); setInlineCategoryCode(e.target.value) }} maxLength={50} placeholder="e.g. road-construction" /></label>
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
                 <button className="button-primary" disabled={inlineCategorySaving} onClick={() => void saveInlineCategory()} type="button">{inlineCategorySaving ? 'Adding…' : 'Save category'}</button>
               </div>
@@ -368,7 +371,7 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
           <label>Status<select name="status" defaultValue={editingProject?.status ?? 'planning'}><option value="planning">Planning</option><option value="in_progress">In progress</option><option value="on_hold">On hold</option><option value="at_risk">At risk</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>
           <label>Priority<select name="priority" defaultValue={editingProject?.priority ?? 'medium'}><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="critical">Critical</option></select></label>
           <label>Approved budget (GHS)<input name="approved_budget" min="0" step="0.01" type="number" defaultValue={editingProject?.approved_budget ?? '0'} /></label>
-          <label>Start date<input defaultValue={editingProject?.start_date ?? ''} name="start_date" type="date" /></label>
+          <label>Start date<input defaultValue={editingProject?.start_date ?? todayLocalIso()} name="start_date" type="date" /></label>
           <label>Planned completion<input defaultValue={editingProject?.planned_completion_date ?? ''} name="planned_completion_date" type="date" /></label>
           <label>Project manager<select name="project_manager" onChange={(e) => setSelectedManagerId(e.target.value)} value={selectedManagerId}><option value="">Unassigned</option>{managers.map((m) => <option key={m.id} value={m.id}>{m.full_name} ({m.username})</option>)}</select></label>
           <label>Location<input defaultValue={editingProject?.location ?? ''} name="location" maxLength={255} /></label>
@@ -388,8 +391,8 @@ export function ProjectsWorkspacePage({ organizationId, organizationName, canMan
           {showHierarchyForm && canManage && <form className="api-form hierarchy-form" key={editingHierarchy?.id ?? `new-${hierarchyTab}`} onSubmit={saveHierarchyRecord}>
             <div className="api-form-grid">
               {hierarchyTab === 'phases' && <label>Development<select name="development" required defaultValue={editingHierarchy?.development ?? ''}><option value="">Select development</option>{developments.map((d) => <option key={d.id} value={d.id}>{d.code} · {d.name}</option>)}</select></label>}
-              <label>Name<input defaultValue={editingHierarchy?.name ?? ''} name="name" required maxLength={200} /></label>
-              <label>Code<input defaultValue={editingHierarchy?.code ?? ''} name="code" required maxLength={50} /></label>
+              <label>Name<input defaultValue={editingHierarchy?.name ?? ''} name="name" onChange={(e) => suggestCodeFromName(e.currentTarget.form, e.target.value, Boolean(editingHierarchy))} required maxLength={200} /></label>
+              <label>Code<input defaultValue={editingHierarchy?.code ?? ''} name="code" onChange={(e) => markCodeManual(e.currentTarget)} required maxLength={50} /></label>
               {hierarchyTab === 'developments' && <label>Location<input defaultValue={editingHierarchy?.location ?? ''} name="location" maxLength={255} /></label>}
               {hierarchyTab === 'phases' && <><label>Sequence<input name="sequence" required min="1" type="number" defaultValue={editingHierarchy?.sequence ?? 1} /></label><label>Status<select name="status" defaultValue={editingHierarchy?.status ?? 'planned'}><option value="planned">Planned</option><option value="active">Active</option><option value="on_hold">On hold</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label><label>Start date<input defaultValue={editingHierarchy?.start_date ?? ''} name="start_date" type="date" /></label><label>End date<input defaultValue={editingHierarchy?.end_date ?? ''} name="end_date" type="date" /></label></>}
               <label className="api-form-wide">Description<textarea defaultValue={editingHierarchy?.description ?? ''} name="description" rows={2} /></label>
@@ -861,8 +864,8 @@ function ProjectDetail({ project, canPlan, canManage, canViewIssues, onBack, onE
       {siteNotice && <div className="api-notice" role="status">{siteNotice}</div>}
       {showSiteForm && canManage && <form className="api-form" onSubmit={saveSite}>
         <div className="api-form-grid">
-          <label>Site name<input key={`site-name-${editingSite?.id ?? 'new'}`} name="name" required maxLength={200} defaultValue={editingSite?.name ?? ''} /></label>
-          <label>Site code<input key={`site-code-${editingSite?.id ?? 'new'}`} name="code" required maxLength={50} defaultValue={editingSite?.code ?? ''} /></label>
+          <label>Site name<input key={`site-name-${editingSite?.id ?? 'new'}`} name="name" onChange={(e) => suggestCodeFromName(e.currentTarget.form, e.target.value, Boolean(editingSite))} required maxLength={200} defaultValue={editingSite?.name ?? ''} /></label>
+          <label>Site code<input key={`site-code-${editingSite?.id ?? 'new'}`} name="code" onChange={(e) => markCodeManual(e.currentTarget)} required maxLength={50} defaultValue={editingSite?.code ?? ''} /></label>
           <label className="api-form-wide">Location description<input key={`site-location-${editingSite?.id ?? 'new'}`} name="location" maxLength={255} defaultValue={editingSite?.location ?? ''} /></label>
           <label className="api-form-wide">Description<textarea key={`site-desc-${editingSite?.id ?? 'new'}`} name="description" rows={2} defaultValue={editingSite?.description ?? ''} /></label>
         </div>

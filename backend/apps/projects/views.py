@@ -1460,6 +1460,7 @@ class ProjectViewSet(ProjectHierarchyViewSetMixin, viewsets.ModelViewSet):
                 "planned_completion_date": item.planned_completion_date,
                 "actual_completion_date": item.actual_completion_date,
                 "progress_percent": item.progress_percent,
+                "progress_note": item.progress_note,
                 "planned_quantity": str(item.planned_quantity) if item.planned_quantity is not None else None,
                 "planned_unit": item.planned_unit,
             }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { apiList, apiRequest, ApiError, unwrapList } from '../api'
+import { suggestUsername } from '../formHelpers'
 import { EmptyState, LoadingState } from './Feedback'
 import { Icon } from './Icon'
 
@@ -114,6 +115,7 @@ export function InvestorManagementPanel({ organizationId, projects, canManage }:
   const [lastName, setLastName] = useState('')
   const [email, setEmail] = useState('')
   const [username, setUsername] = useState('')
+  const [usernameTouched, setUsernameTouched] = useState(false)
   const [password, setPassword] = useState('')
   const [passwordConfirm, setPasswordConfirm] = useState('')
 
@@ -235,6 +237,7 @@ export function InvestorManagementPanel({ organizationId, projects, canManage }:
       setLastName('')
       setEmail('')
       setUsername('')
+      setUsernameTouched(false)
       setPassword('')
       setPasswordConfirm('')
       setSelectedAccountId(String(created.id))
@@ -386,11 +389,19 @@ export function InvestorManagementPanel({ organizationId, projects, canManage }:
             <div className="api-form-grid">
               <label>
                 First name
-                <input required value={firstName} onChange={(event) => setFirstName(event.target.value)} />
+                <input required value={firstName} onChange={(event) => {
+                  const next = event.target.value
+                  setFirstName(next)
+                  if (!usernameTouched) setUsername(suggestUsername(next, lastName))
+                }} />
               </label>
               <label>
                 Last name
-                <input required value={lastName} onChange={(event) => setLastName(event.target.value)} />
+                <input required value={lastName} onChange={(event) => {
+                  const next = event.target.value
+                  setLastName(next)
+                  if (!usernameTouched) setUsername(suggestUsername(firstName, next))
+                }} />
               </label>
               <label>
                 Email
@@ -398,7 +409,10 @@ export function InvestorManagementPanel({ organizationId, projects, canManage }:
               </label>
               <label>
                 Username
-                <input required value={username} onChange={(event) => setUsername(event.target.value)} />
+                <input required value={username} onChange={(event) => {
+                  setUsernameTouched(Boolean(event.target.value))
+                  setUsername(event.target.value)
+                }} />
               </label>
               <label>
                 Temporary password

@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react'
 import { apiDelete, apiList, apiRequest, ApiError, unwrapList } from '../api'
+import { CONTRACTOR_ROLES, markCodeManual, suggestCodeFromName, todayLocalIso } from '../formHelpers'
 import { DetailModal, type DetailField } from './DetailModal'
 import { EmptyState } from './Feedback'
 
@@ -50,6 +51,8 @@ export function ContractorsPage({ organizationId, projects, userId, canManage, c
   const [showForm, setShowForm] = useState(false)
   const [editingContractor, setEditingContractor] = useState<Contractor | null>(null)
   const [editingAssignment, setEditingAssignment] = useState<Assignment | null>(null)
+  const [roleChoice, setRoleChoice] = useState('')
+  const [customRoleTitle, setCustomRoleTitle] = useState('')
   const [editingContract, setEditingContract] = useState<Contract | null>(null)
   const [editingSubmission, setEditingSubmission] = useState<Submission | null>(null)
   const [detailItem, setDetailItem] = useState<
@@ -110,8 +113,19 @@ export function ContractorsPage({ organizationId, projects, userId, canManage, c
     setShowForm(false)
     setEditingContractor(null)
     setEditingAssignment(null)
+    setRoleChoice('')
+    setCustomRoleTitle('')
     setEditingContract(null)
     setEditingSubmission(null)
+  }
+
+  function openEditAssignment(item: Assignment) {
+    closeForm()
+    setEditingAssignment(item)
+    const isPreset = (CONTRACTOR_ROLES as readonly string[]).includes(item.role_title)
+    setRoleChoice(item.role_title ? (isPreset ? item.role_title : '__other__') : '')
+    setCustomRoleTitle(isPreset ? '' : item.role_title)
+    setShowForm(true)
   }
 
   async function saveRecord(event: FormEvent<HTMLFormElement>) {
@@ -131,6 +145,7 @@ export function ContractorsPage({ organizationId, projects, userId, canManage, c
     } else if (tab === 'assignments') {
       if (!values.start_date) values.start_date = null
       if (!values.end_date) values.end_date = null
+      values.role_title = roleChoice === '__other__' ? customRoleTitle.trim() : roleChoice
       method = editingAssignment ? 'PATCH' : 'POST'
       path = `/api/projects/contractor-assignments/${editingAssignment ? `${editingAssignment.id}/` : ''}`
       successMessage = editingAssignment ? 'Contractor assignment updated.' : 'Contractor assigned to project.'
@@ -230,8 +245,8 @@ export function ContractorsPage({ organizationId, projects, userId, canManage, c
         </h2></div></div>
         <div className="api-form-grid">
           {activeTab === 'contractors' ? <>
-            <label>Contractor name<input defaultValue={editingContractor?.name ?? ''} maxLength={200} name="name" required /></label>
-            <label>Code<input defaultValue={editingContractor?.code ?? ''} maxLength={50} name="code" required /></label>
+            <label>Contractor name<input defaultValue={editingContractor?.name ?? ''} maxLength={200} name="name" onChange={(e) => suggestCodeFromName(e.currentTarget.form, e.target.value, Boolean(editingContractor))} required /></label>
+            <label>Code<input defaultValue={editingContractor?.code ?? ''} maxLength={50} name="code" onChange={(e) => markCodeManual(e.currentTarget)} required /></label>
             <label>Contact name<input defaultValue={editingContractor?.contact_name ?? ''} maxLength={150} name="contact_name" /></label>
             <label>Contact phone<input defaultValue={editingContractor?.contact_phone ?? ''} maxLength={50} name="contact_phone" /></label>
             <label>Contact email<input defaultValue={editingContractor?.contact_email ?? ''} name="contact_email" type="email" /></label>
@@ -240,9 +255,10 @@ export function ContractorsPage({ organizationId, projects, userId, canManage, c
           </> : activeTab === 'assignments' ? <>
             <label>Project<select defaultValue={editingAssignment?.project ?? (projects.length === 1 ? projects[0].id : '')} name="project" required><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
             <label>Contractor<select defaultValue={editingAssignment?.contractor ?? ''} name="contractor" required><option value="">Select contractor</option>{contractors.filter((c) => c.is_active || c.id === editingAssignment?.contractor).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label>
-            <label>Role title<input defaultValue={editingAssignment?.role_title ?? ''} maxLength={150} name="role_title" placeholder="e.g. Civil Works Contractor" /></label>
+            <label>Role title<select onChange={(e) => setRoleChoice(e.target.value)} value={roleChoice}><option value="">Select role</option>{CONTRACTOR_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}<option value="__other__">Other (specify)</option></select></label>
+            {roleChoice === '__other__' && <label>Custom role title<input maxLength={150} onChange={(e) => setCustomRoleTitle(e.target.value)} placeholder="Enter role title" required value={customRoleTitle} /></label>}
             <label>Status<select defaultValue={editingAssignment?.status ?? 'active'} name="status"><option value="planned">Planned</option><option value="active">Active</option><option value="suspended">Suspended</option><option value="completed">Completed</option><option value="cancelled">Cancelled</option></select></label>
-            <label>Start date<input defaultValue={editingAssignment?.start_date ?? ''} name="start_date" type="date" /></label>
+            <label>Start date<input defaultValue={editingAssignment?.start_date ?? todayLocalIso()} name="start_date" type="date" /></label>
             <label>End date<input defaultValue={editingAssignment?.end_date ?? ''} name="end_date" type="date" /></label>
             <label className="api-form-wide">Scope of work<textarea defaultValue={editingAssignment?.scope_of_work ?? ''} name="scope_of_work" rows={2} /></label>
           </> : activeTab === 'contracts' ? <>
@@ -251,7 +267,7 @@ export function ContractorsPage({ organizationId, projects, userId, canManage, c
             <label>Contract type<select name="contract_type" defaultValue={editingContract?.contract_type ?? 'lump_sum'}><option value="lump_sum">Lump sum</option><option value="unit_price">Unit price</option><option value="cost_plus">Cost plus</option><option value="time_and_materials">Time and materials</option><option value="framework">Framework</option><option value="other">Other</option></select></label>
             <label>Contract value (GHS)<input defaultValue={editingContract?.value ?? ''} name="value" min="0" required step="0.01" type="number" /></label>
             <label>Status<select name="status" defaultValue={editingContract?.status ?? 'active'}><option value="draft">Draft</option><option value="active">Active</option><option value="suspended">Suspended</option><option value="completed">Completed</option><option value="terminated">Terminated</option><option value="closed">Closed</option></select></label>
-            <label>Start date<input defaultValue={editingContract?.start_date ?? ''} name="start_date" type="date" /></label>
+            <label>Start date<input defaultValue={editingContract?.start_date ?? todayLocalIso()} name="start_date" type="date" /></label>
             <label>End date<input defaultValue={editingContract?.end_date ?? ''} name="end_date" type="date" /></label>
             <label className="api-form-wide">Description<textarea defaultValue={editingContract?.description ?? ''} name="description" rows={2} /></label>
           </> : <>
@@ -301,7 +317,7 @@ export function ContractorsPage({ organizationId, projects, userId, canManage, c
             <td>{item.start_date || '—'} – {item.end_date || '—'}</td>
             <td><div className="row-actions">
               <button className="text-button" onClick={() => setDetailItem({ kind: 'assignment', record: item })} type="button">View</button>
-              {canManage && <button className="text-button" onClick={() => { closeForm(); setEditingAssignment(item); setShowForm(true) }} type="button">Edit</button>}
+              {canManage && <button className="text-button" onClick={() => openEditAssignment(item)} type="button">Edit</button>}
               {canManage && <button className="text-button danger-text" onClick={() => void deleteRecord('/api/projects/contractor-assignments/', item.id, `${contractorName(item.contractor)} assignment`)} type="button">Delete</button>}
             </div></td>
           </tr>
@@ -408,7 +424,9 @@ export function ContractorsPage({ organizationId, projects, userId, canManage, c
             if (detailItem.kind === 'contractor') {
               setTab('contractors'); setEditingContractor(detailItem.record)
             } else if (detailItem.kind === 'assignment') {
-              setTab('assignments'); setEditingAssignment(detailItem.record)
+              setTab('assignments'); openEditAssignment(detailItem.record)
+              setDetailItem(null)
+              return
             } else if (detailItem.kind === 'contract') {
               setTab('contracts'); setEditingContract(detailItem.record)
             }

@@ -1422,6 +1422,42 @@ class SiteReportAPITests(TestCase):
         self.assertEqual(detail_response.status_code, 403)
         self.assertEqual(list_response.status_code, 403)
 
+    def test_equipment_usage_can_be_listed_by_report_for_authorized_project(self):
+        project = Project.objects.create(
+            organization=self.organization,
+            development_phase=self.development.phases.first(),
+            category=ProjectCategory.objects.create(
+                organization=self.organization,
+                name="Report Equipment Category",
+                code="report-equipment-category",
+            ),
+            name="Report Equipment Project",
+            code="report-equipment-project",
+        )
+        report = SiteReport.objects.create(
+            project=project,
+            report_type=SiteReport.ReportType.DAILY,
+            report_date="2027-05-04",
+            submitted_by=self.user,
+        )
+        EquipmentUsage.objects.create(
+            project=project,
+            report=report,
+            equipment_name="Report-filtered excavator",
+            usage_date=report.report_date,
+            hours_used="2.00",
+            recorded_by=self.user,
+        )
+        self.client.force_authenticate(self.user)
+
+        response = self.client.get(
+            "/api/site/equipment-usage/",
+            {"report": str(report.pk)},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.data["data"]["results"]), 1)
+
     def test_create_material_consumption_and_record_audit(self):
         report = SiteReport.objects.create(
             project=self.project,

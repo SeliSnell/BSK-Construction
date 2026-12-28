@@ -179,6 +179,20 @@ class InventoryStockAPITests(TestCase):
         self.assertEqual(cross_org.status_code, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(StockMovement.objects.count(), 0)
 
+    def test_transfer_accepts_a_project_linked_warehouse_and_rejects_a_project_site(self):
+        yard = StockLocation.objects.create(
+            organization=self.organization, project=self.project, code="YARD",
+            name="Yard warehouse", location_type=StockLocation.LocationType.WAREHOUSE,
+        )
+        opening = self.movement(StockMovement.MovementType.ADJUSTMENT_IN, "5.000", destination=self.main)
+        self.assertEqual(opening.status_code, status.HTTP_201_CREATED, opening.data)
+        transfer = self.movement(StockMovement.MovementType.TRANSFER, "2.000", source=self.main, destination=yard)
+        self.assertEqual(transfer.status_code, status.HTTP_201_CREATED, transfer.data)
+        self.assertEqual(StockBalance.objects.get(material=self.material, location=yard).quantity_on_hand, 2)
+        site_transfer = self.movement(StockMovement.MovementType.TRANSFER, "1.000", source=self.main, destination=self.site)
+        self.assertEqual(site_transfer.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("project site", str(site_transfer.data).lower())
+
     def test_deactivation_is_blocked_while_stock_is_on_hand(self):
         self.movement(StockMovement.MovementType.ADJUSTMENT_IN, "3.000", destination=self.main)
         self.auth(self.manager)

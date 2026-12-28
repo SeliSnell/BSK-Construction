@@ -1,12 +1,13 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { apiDelete, apiDownload, apiList, apiRequest, ApiError, unwrapList } from '../api'
 import { EmptyState } from './Feedback'
+import { DetailModal, type DetailField } from './DetailModal'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 type ProjectOption = { id: string; name: string; code: string }
 type SiteOption = { id: string; project: string; name: string; code: string; status: string }
-type PlannedWork = { id: string; project: string; work_package?: string | null; name: string; is_active: boolean }
+type PlannedWork = { id: string; project: string; work_package?: string | null; code?: string; name: string; is_active: boolean }
 type ReportActivity = { id: string; report: string; task: string | null; work_package: string | null; description: string; work_completed: string; work_in_progress: string; quantity: string | null; unit: string; sequence: number }
 type EquipmentRecord = { id: string; report: string | null; equipment_name: string; equipment_identifier: string; usage_date: string; hours_used: string; notes: string }
 type EquipmentCustody = { id: string; project: string; site: string | null; equipment_name: string; equipment_identifier: string; issued_to_worker: string | null; issued_to_user: string | null; issued_at: string; condition_out: string; issue_notes: string; returned_at: string | null; condition_in: string; return_notes: string }
@@ -118,6 +119,9 @@ export function SiteOperationsPage({
   const [formSiteId, setFormSiteId] = useState('')
   const [saving, setSaving] = useState(false)
   const [activitySaving, setActivitySaving] = useState(false)
+  const [editingActivity, setEditingActivity] = useState<ReportActivity | null>(null)
+  const [activityPackageFilter, setActivityPackageFilter] = useState('')
+  const [selectedActivity, setSelectedActivity] = useState<ReportActivity | null>(null)
   const [attachmentSaving, setAttachmentSaving] = useState(false)
   const [attachmentActionId, setAttachmentActionId] = useState('')
   const [attachmentKind, setAttachmentKind] = useState<'photo' | 'document'>('photo')
@@ -178,31 +182,38 @@ export function SiteOperationsPage({
     setReportObservations([]); setReportConsumptions([]); setAllocations([])
     setWorkPackages([]); setTasks([])
     const fetchAll = async () => {
-      const [attachRes, actRes, wpRes, taskRes, eqRes, obsRes, consRes, allocRes, custodyRes] = await Promise.all([
+      const requests = await Promise.allSettled([
         apiList<ReportAttachment>(`/api/site/attachments/?report=${selectedReport.id}&page_size=100`, controller.signal),
         apiList<ReportActivity>(`/api/site/activities/?report=${selectedReport.id}&page_size=100`, controller.signal),
-        apiList<PlannedWork>(`/api/projects/work-packages/?project=${selectedReport.project}&page_size=100`, controller.signal).catch(() => []),
-        apiList<PlannedWork>(`/api/projects/tasks/?project=${selectedReport.project}&page_size=200`, controller.signal).catch(() => []),
-        canViewEquipment ? apiList<EquipmentRecord>(`/api/site/equipment-usage/?report=${selectedReport.id}&page_size=100`, controller.signal) : Promise.resolve([]),
+        apiList<PlannedWork>(`/api/projects/work-packages/?project=${selectedReport.project}&page_size=100`, controller.signal),
+        apiList<PlannedWork>(`/api/projects/tasks/?project=${selectedReport.project}&page_size=200`, controller.signal),
+        canViewEquipment ? apiList<EquipmentRecord>(`/api/site/equipment-usage/?project=${encodeURIComponent(selectedReport.project)}&report=${selectedReport.id}&page_size=100`, controller.signal) : Promise.resolve([]),
         canViewObservations ? apiList<SiteObservation>(`/api/site/observations/?report=${selectedReport.id}&page_size=100`, controller.signal) : Promise.resolve([]),
         canViewConsumption ? apiList<MaterialConsumption>(`/api/site/material-consumption/?project=${selectedReport.project}&page_size=100`, controller.signal) : Promise.resolve([]),
         canViewConsumption ? apiList<MaterialAllocation>(`/api/inventory/material-allocations/?project=${selectedReport.project}&page_size=100`, controller.signal) : Promise.resolve([]),
-        canViewEquipment ? apiList<EquipmentCustody>(`/api/site/equipment-custody/?project=${selectedReport.project}&page_size=100`, controller.signal).catch(() => []) : Promise.resolve([]),
+        canViewEquipment ? apiList<EquipmentCustody>(`/api/site/equipment-custody/?project=${selectedReport.project}&page_size=100`, controller.signal) : Promise.resolve([]),
       ])
-      setAttachments(unwrapList(attachRes))
-      setActivities(unwrapList(actRes))
-      setWorkPackages(unwrapList(wpRes))
-      setTasks(unwrapList(taskRes))
-      setEquipmentUsage(unwrapList(eqRes))
-      setReportObservations(unwrapList(obsRes))
-      const allCons = unwrapList(consRes) as MaterialConsumption[]
-      setReportConsumptions(allCons.filter((c) => c.report === selectedReport.id))
-      setAllocations(unwrapList(allocRes))
-      setCustodyRecords(unwrapList(custodyRes))
+      const valueAt = <T,>(index: number): T[] => {
+        const result = requests[index]
+        return result.status === 'fulfilled' ? unwrapList(result.value as T[] | Page<T>) : []
+      }
+      setAttachments(valueAt<ReportAttachment>(0))
+      setActivities(valueAt<ReportActivity>(1))
+      setWorkPackages(valueAt<PlannedWork>(2))
+      setTasks(valueAt<PlannedWork>(3))
+      setEquipmentUsage(valueAt<EquipmentRecord>(4))
+      setReportObservations(valueAt<SiteObservation>(5))
+      const consumptions = valueAt<MaterialConsumption>(6)
+      setReportConsumptions(consumptions.filter((c) => c.report === selectedReport.id))
+      setAllocations(valueAt<MaterialAllocation>(7))
+      setCustodyRecords(valueAt<EquipmentCustody>(8))
+
+      const rejected = requests.find((result) => result.status === 'rejected')
+      if (rejected?.status === 'rejected' && !(rejected.reason instanceof DOMException && rejected.reason.name === 'AbortError')) {
+        setError(messageFor(rejected.reason))
+      }
     }
-    fetchAll()
-      .catch((cause) => { if (!(cause instanceof DOMException && cause.name === 'AbortError')) setError(messageFor(cause)) })
-      .finally(() => { if (!controller.signal.aborted) setDetailLoading(false) })
+    void fetchAll().finally(() => { if (!controller.signal.aborted) setDetailLoading(false) })
     return () => controller.abort()
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedReport?.id, canViewEquipment, canViewObservations, canViewConsumption])
@@ -259,13 +270,33 @@ export function SiteOperationsPage({
     const form = event.currentTarget
     const values = Object.fromEntries(new FormData(form).entries())
     try {
-      const saved = await apiRequest<ReportActivity>('/api/site/activities/', {
-        method: 'POST',
+      const path = editingActivity ? `/api/site/activities/${editingActivity.id}/` : '/api/site/activities/'
+      const saved = await apiRequest<ReportActivity>(path, {
+        method: editingActivity ? 'PATCH' : 'POST',
         body: JSON.stringify({ ...values, report: selectedReport.id, work_package: values.work_package || null, task: values.task || null, quantity: values.quantity || null, sequence: activities.length + 1 }),
       })
-      setActivities((cur) => [...cur, saved]); setNotice('Activity added.'); form.reset()
+      setActivities((cur) => editingActivity ? cur.map((item) => item.id === saved.id ? saved : item) : [...cur, saved])
+      setNotice(editingActivity ? 'Activity updated.' : 'Activity added.')
+      setEditingActivity(null); setActivityPackageFilter(''); form.reset()
     } catch (cause) { setError(messageFor(cause)) }
     finally { setActivitySaving(false) }
+  }
+
+  async function deleteActivity(activity: ReportActivity) {
+    if (!window.confirm('Delete this work activity?')) return
+    setActivitySaving(true); setError(''); setNotice('')
+    try {
+      await apiDelete(`/api/site/activities/${activity.id}/`)
+      setActivities((cur) => cur.filter((item) => item.id !== activity.id))
+      setSelectedActivity(null); setEditingActivity(null); setNotice('Activity deleted.')
+    } catch (cause) { setError(messageFor(cause)) }
+    finally { setActivitySaving(false) }
+  }
+
+  function editActivity(activity: ReportActivity) {
+    setEditingActivity(activity)
+    setActivityPackageFilter(activity.work_package ?? '')
+    setSelectedActivity(null)
   }
 
   async function addEquipmentUsage(event: FormEvent<HTMLFormElement>) {
@@ -371,7 +402,7 @@ export function SiteOperationsPage({
   return <div className="site-page">
     <div className="page-heading">
       <div><span className="eyebrow">FIELD WORKSPACE</span><h1>Site operations</h1><p>Capture daily site conditions and work progress, then submit reports for review.</p></div>
-      {canSubmit && mainTab === 'reports' && <button className="button-primary" onClick={() => { setEditing(null); setFormProjectId(filterProject); setFormSiteId(''); setCreating((o) => !o); setNotice('') }} type="button">{creating ? 'Close form' : 'New site report'}</button>}
+      {canSubmit && mainTab === 'reports' && <button className="button-primary" onClick={() => { setEditing(null); setFormProjectId(filterProject); setFormSiteId(filterSite); setCreating((o) => !o); setNotice('') }} type="button">{creating ? 'Close form' : 'New site report'}</button>}
     </div>
 
     {error && <div className="api-alert" role="alert">{error}<button onClick={() => void loadReports()} type="button">Retry</button></div>}
@@ -528,19 +559,26 @@ export function SiteOperationsPage({
             {!detailLoading && detailTab === 'activities' && <div className="report-tab-content">
               {activities.length ? <ul className="attachment-list">{activities.map((a) => <li key={a.id}>
                 <div className="attachment-file-copy">
-                  <strong>{a.description}</strong>
+                  <button className="project-link" onClick={() => setSelectedActivity(a)} type="button">{a.description}</button>
                   <span>{a.work_package ? `${wpName(a.work_package)} · ` : ''}{a.task ? `${taskName(a.task)} · ` : ''}{a.work_completed || a.work_in_progress || 'No progress note'}{a.quantity ? ` · ${a.quantity} ${a.unit}` : ''}</span>
                 </div>
+                {canSubmit && selectedReport.status === 'draft' && <div className="row-actions">
+                  <button className="text-button" onClick={() => setSelectedActivity(a)} type="button">View</button>
+                  <button className="text-button" onClick={() => editActivity(a)} type="button">Edit</button>
+                  <button className="text-button danger-text" onClick={() => void deleteActivity(a)} type="button">Delete</button>
+                </div>}
               </li>)}</ul> : <p className="attachment-empty">No activities recorded.</p>}
               {canSubmit && selectedReport.status === 'draft' && <form className="attachment-upload-form" onSubmit={(e) => void addActivity(e)}>
-                <label>Work package<select name="work_package" defaultValue=""><option value="">Not linked</option>{workPackages.filter((w) => w.is_active).map((w) => <option key={w.id} value={w.id}>{w.name}</option>)}</select></label>
-                <label>Task<select name="task" defaultValue=""><option value="">Not linked</option>{tasks.filter((t) => t.is_active).map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-                <label>Description<input maxLength={500} name="description" required /></label>
-                <label>Completed<textarea name="work_completed" rows={2} /></label>
-                <label>In progress<textarea name="work_in_progress" rows={2} /></label>
-                <label>Quantity<input min="0" name="quantity" step="0.01" type="number" /></label>
-                <label>Unit<input maxLength={50} name="unit" placeholder="m, m², units" /></label>
-                <button className="button-primary" disabled={activitySaving} type="submit">{activitySaving ? 'Saving…' : 'Add activity'}</button>
+                <div className="panel-heading"><div><span className="eyebrow">WORK ACTIVITY</span><h3>{editingActivity ? 'Edit activity' : 'Record work activity'}</h3></div></div>
+                <label>Work package<select name="work_package" value={editingActivity?.work_package ?? activityPackageFilter} onChange={(event) => { setActivityPackageFilter(event.target.value); if (editingActivity) setEditingActivity({ ...editingActivity, work_package: event.target.value || null }) }}><option value="">Not linked</option>{workPackages.filter((w) => w.is_active).map((w) => <option key={w.id} value={w.id}>{w.code ? `${w.code} · ` : ''}{w.name}</option>)}</select></label>
+                <label>Task<select name="task" defaultValue={editingActivity?.task ?? ''}><option value="">Select task</option>{tasks.filter((task) => task.is_active && (!activityPackageFilter || task.work_package === activityPackageFilter)).map((task) => <option key={task.id} value={task.id}>{task.code ? `${task.code} · ` : ''}{task.name}</option>)}</select></label>
+                <label>Description<input key={`activity-description-${editingActivity?.id ?? 'new'}`} maxLength={500} name="description" defaultValue={editingActivity?.description ?? ''} required /></label>
+                <label>Completed<textarea key={`activity-completed-${editingActivity?.id ?? 'new'}`} name="work_completed" rows={2} defaultValue={editingActivity?.work_completed ?? ''} /></label>
+                <label>In progress<textarea key={`activity-progress-${editingActivity?.id ?? 'new'}`} name="work_in_progress" rows={2} defaultValue={editingActivity?.work_in_progress ?? ''} /></label>
+                <label>Quantity<input key={`activity-quantity-${editingActivity?.id ?? 'new'}`} min="0" name="quantity" step="0.01" type="number" defaultValue={editingActivity?.quantity ?? ''} /></label>
+                <label>Unit<select key={`activity-unit-${editingActivity?.id ?? 'new'}`} name="unit" defaultValue={editingActivity?.unit || 'metres'}><option value="metres">metres</option><option value="m">m</option><option value="m²">m²</option><option value="m³">m³</option><option value="units">units</option><option value="bags">bags</option><option value="tonnes">tonnes</option></select></label>
+                {editingActivity && <button className="button-secondary" onClick={() => { setEditingActivity(null); setActivityPackageFilter('') }} type="button">Cancel edit</button>}
+                <button className="button-primary" disabled={activitySaving} type="submit">{activitySaving ? 'Saving…' : editingActivity ? 'Save activity' : 'Add activity'}</button>
               </form>}
               {canManageWorkforce && selectedReport.status === 'draft' && <button className="text-button" onClick={() => continueIn('Workforce')} type="button">→ Record workforce attendance</button>}
             </div>}
@@ -657,6 +695,24 @@ export function SiteOperationsPage({
 
     {/* ══ OBSERVATIONS TAB ════════════════════════════════════════════════════ */}
     {mainTab === 'observations' && canViewObservations && <SiteObservationsSection projects={projects} reports={reports} canManage={canManageObservations} />}
+    <DetailModal
+      open={Boolean(selectedActivity)}
+      eyebrow="WORK ACTIVITY"
+      title={selectedActivity?.description ?? ''}
+      subtitle={selectedActivity ? `${selectedReport ? (projectName(selectedReport.project)) : 'Site report'} · ${selectedReport?.report_date ?? ''}` : undefined}
+      fields={selectedActivity ? [
+        { label: 'Work package', value: selectedActivity.work_package ? wpName(selectedActivity.work_package) : 'Not linked' },
+        { label: 'Task', value: selectedActivity.task ? taskName(selectedActivity.task) : 'Not linked' },
+        { label: 'Completed', value: selectedActivity.work_completed || '—' },
+        { label: 'In progress', value: selectedActivity.work_in_progress || '—' },
+        { label: 'Quantity', value: selectedActivity.quantity ? `${selectedActivity.quantity} ${selectedActivity.unit}` : '—' },
+      ] as DetailField[] : []}
+      actions={canSubmit && selectedReport?.status === 'draft' && selectedActivity ? <>
+        <button className="button-secondary" onClick={() => editActivity(selectedActivity)} type="button">Edit</button>
+        <button className="button-secondary danger-text" onClick={() => void deleteActivity(selectedActivity)} type="button">Delete</button>
+      </> : undefined}
+      onClose={() => setSelectedActivity(null)}
+    />
   </div>
 }
 

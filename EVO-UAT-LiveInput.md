@@ -552,13 +552,13 @@ Log out and log in as `efua.quaye`.
 Efua registers the main building materials supplier for BSK City.
 
 **What to do:**
-Create a supplier:
+Open **Procurement → Suppliers** and click **Add supplier**:
 - Name: `Volta Construction Supplies Ltd`, Code: `SUP-001`
 - Contact Person: `Emmanuel Doe`, Email: `sales@voltaconstruction.test`
 - Phone: `+233 302 000 001`, Status: `Active`
 
 **Verify:**
-- [ ] Supplier is created and listed
+- [ ] Supplier is created and listed in **Suppliers** (with View/Edit/Delete)
 - [ ] All fields are saved correctly
 - [ ] Duplicate supplier code is rejected
 
@@ -570,7 +570,7 @@ Create a supplier:
 Efua adds the core construction materials to the system.
 
 **What to do:**
-Create three materials:
+Open **Inventory → Materials** and create three materials:
 
 1. Name `Portland Cement (50kg bag)`, Code `MAT-CEM-001`, Category `Concrete`
    Unit `bag`, Unit Cost `GHS 98.00`, Reorder Threshold `50`
@@ -585,7 +585,8 @@ Create three materials:
    Supplier: `Volta Construction Supplies Ltd`, Status: `Active`
 
 **Verify:**
-- [ ] All three materials are created and listed
+- [ ] All three materials are created and listed (with View/Edit/Delete)
+- [ ] Supplier and Active status are saved and visible in the table and detail modal
 - [ ] Units of measure are saved correctly (bag, tonne, length)
 - [ ] Unit costs are accepted as GHS values
 - [ ] Reorder thresholds are saved
@@ -598,40 +599,41 @@ Create three materials:
 Efua sets up the central warehouse and the North Yard site store.
 
 **What to do:**
-Create two stock locations:
+Open **Inventory → Locations** and create two stock locations:
 
 1. Name `BSK Central Warehouse`, Code `WH-001`, Type `Warehouse`
-   Address `BSK City compound, Kpeve`, Active: Yes
+   Address `BSK City compound, Kpeve`, Status: `Active`
 
-2. Name `Road Project North Yard Store`, Code `WH-RD-001-N`, Type `Site`
+2. Name `Road Project North Yard Store`, Code `WH-RD-001-N`, Type `Project site`
    Project `RD-001`, Site `North Yard`
-   Address `North Yard, BSK Internal Road, Kpeve`, Active: Yes
+   Address `North Yard, BSK Internal Road, Kpeve`, Status: `Active`
 
 **Verify:**
-- [ ] Both locations are created and listed
+- [ ] Both locations are created and listed (with View/Edit/Delete)
 - [ ] Location types are saved correctly
-- [ ] Site store is associated with the correct project and site
-- [ ] The project/site association displays in the location detail
+- [ ] Site store is associated with the correct project (`RD-001`) and site (`North Yard`)
+- [ ] The project/site association displays in the locations table and detail modal
 
 ---
 
-### CASE-LI-21 — Receiving initial stock into the warehouse
+### CASE-LI-21 — Recording initial stock in the warehouse
 
 **Story:**
-A delivery of cement and aggregate arrives at the central warehouse.
-Efua records the initial stock receipt.
+Initial opening stock of cement and aggregate is on hand at the central warehouse.
+Efua records the opening stock via positive stock adjustments (formal `Goods receipt`
+movements are generated later when confirming Purchase Order deliveries).
 
 **What to do:**
-Add initial stock to BSK Central Warehouse:
-- Portland Cement: `200 bags` at `GHS 98.00/bag`
-- Coarse Aggregate: `30 tonnes` at `GHS 320.00/tonne`
+Open **Inventory → Movements**, click **Record movement**, and record two **Positive adjustment** entries:
+- Entry 1: Material `MAT-CEM-001 · Portland Cement (50kg bag)`, To location `BSK Central Warehouse`, Quantity `200`, Reference `OPENING-STOCK-001`, Reason `Initial warehouse cement stock`
+- Entry 2: Material `MAT-AGG-001 · Coarse Aggregate (crushed stone)`, To location `BSK Central Warehouse`, Quantity `30`, Reference `OPENING-STOCK-002`, Reason `Initial warehouse aggregate stock`
 
 **Verify:**
-- [ ] Stock balances update correctly after receipt
-- [ ] Cement shows 200 bags available in BSK Central Warehouse
-- [ ] Aggregate shows 30 tonnes available
-- [ ] Stock movement history records the receipt with actor and timestamp
-- [ ] Overstating receipt without a source record is not silently accepted
+- [ ] Stock balances update correctly in **Inventory → Balances**
+- [ ] Cement shows `200` bags available in `BSK Central Warehouse`
+- [ ] Aggregate shows `30` tonnes available in `BSK Central Warehouse`
+- [ ] **Inventory → Movements** records each adjustment with Efua's name (Actor) and timestamp
+- [ ] Submitting an adjustment without a reason or reference is rejected
 
 ---
 
@@ -855,17 +857,34 @@ Kweku's cement and aggregate request is waiting. Ama reviews and approves it.
 **Story:**
 Based on today's field report, Ama updates Task T01 progress to 40%.
 
+**Required account and access:**
+- Log in as `ama.boateng` (Project Manager).
+- Ama must have `planning-view` and `planning-manage` for the RD-001 project or an organization-wide grant.
+- The test must be performed against RD-001 and Task `Vegetation clearing and site access`.
+- The task update must be made by Ama or another authorized planning manager; a site supervisor with view-only planning access must not be able to update it.
+
 **What to do:**
 1. Navigate to Planning for RD-001
 2. Open Task `Vegetation clearing and site access`
-3. Update progress to `40%`
-4. Leave a note: `First section cleared per site report. Continuing tomorrow.`
+3. Update claimed progress to `40%`
+4. Enter and save progress note: `First section cleared per site report. Continuing tomorrow.`
 
 **Verify:**
-- [ ] Task progress can be updated by the PM
-- [ ] Progress shows as 40% on the task
-- [ ] Work package progress updates based on task progress
-- [ ] Project-level progress figure updates accordingly
+- [ ] Ama can open and edit the task under RD-001.
+- [ ] Ama cannot update tasks outside RD-001 unless separately authorized.
+- [ ] The task shows claimed progress of 40%.
+- [ ] The progress note is stored on the task and visible after closing/reopening the task and after page refresh.
+- [ ] The 40% value is clearly labeled as claimed/manual progress, not independently verified or investor-approved progress.
+- [ ] The work-package rollup exposed by the project progress API reflects the task average for the containing work package.
+- [ ] The project progress endpoint reflects the updated task rollup and any configured work-package weighting rules.
+- [ ] The UI does not claim work-package/project progress as independently verified unless reviewed evidence supports that metric.
+
+**Implementation status:**
+- [x] Task progress-note storage is implemented: the Task model/migration, API serializer, Planning edit form, and task detail fields persist and expose the note.
+- [x] Task/project context is implemented: Planning includes a project selector and the Planning tabs are scoped to the selected project.
+- [ ] **Remaining gap:** work-package/project rollup figures are available from project progress APIs, but the Planning Schedule UI does not yet present both rollups clearly alongside task progress.
+
+**Case pass rule:** The progress-note and project-context portions are resolved. The case should not be marked fully passed until the relevant work-package/project rollup values are visible in the Planning UI and clearly labeled as claimed/manual rather than independently verified.
 
 ---
 
@@ -886,17 +905,21 @@ Yaw logs in and creates the formal approved budget record for RD-001.
 **What to do:**
 1. Log in as `yaw.darko`
 2. Navigate to Finance for RD-001
-3. Create a project budget:
-   - Original Amount: `GHS 480,000`, Currency: `GHS`
-   - Status: `Approved`
+3. Create a Draft project budget:
+   - Original Amount: `GHS 480,000`
    - Notes: `Approved project budget for BSK Internal Road Network — Phase 1`
+4. Submit the budget for approval.
 
 **Verify:**
 - [ ] Finance section is accessible to Yaw
 - [ ] Budget creation form loads and accepts GHS values
-- [ ] Budget is saved with Approved status
-- [ ] The budget is visible in the project finance summary
-- [ ] Budget utilization shows 0% (no expenses yet)
+- [ ] Currency is displayed/controlled as GHS and is not a free-text required field
+- [ ] Budget is saved as Draft
+- [ ] Yaw cannot approve his own budget
+- [ ] Authorized executive/approver can approve it
+- [ ] Approved budget becomes visible in the project finance summary
+- [ ] Budget utilization shows 0% after approval and before expenses
+- [ ] Submitting succeeds because BSK City has active default approval routes
 
 ---
 
@@ -906,15 +929,19 @@ Yaw logs in and creates the formal approved budget record for RD-001.
 The site mobilization cost of GHS 12,000 has been incurred. Yaw records it.
 
 **What to do:**
-Create an expense:
+Create a Draft expense:
 - Project: `RD-001`, Reference: `EXP-RD-001-001`
 - Category: `Site Mobilization` (create new)
 - Description: `Initial site mobilization and access preparation costs`
-- Amount: `GHS 12,000`, Date: today, Status: `Approved`
+- Amount: `GHS 12,000`, Date: today
+
+Submit the expense for approval.
 
 **Verify:**
-- [ ] Expense is created and linked to the project
+- [ ] Expense is created as Draft and linked to the project
 - [ ] Amount is saved correctly
+- [ ] Yaw cannot approve his own expense
+- [ ] Authorized approver approval updates it to Approved
 - [ ] Budget utilization updates (12,000 / 480,000 = 2.5%)
 - [ ] Remaining budget reflects the deduction
 - [ ] Expense appears in the project finance audit trail

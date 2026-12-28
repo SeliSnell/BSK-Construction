@@ -86,7 +86,9 @@ class SiteReportPermission(BasePermission):
                 if activity is not None:
                     project = activity.report.project
             else:
-                report_id = request.data.get("report")
+                report_id = request.data.get("report") or request.query_params.get(
+                    "report"
+                )
                 if report_id:
                     report = SiteReport.objects.filter(
                         pk=report_id
@@ -380,6 +382,31 @@ class SiteReportViewSet(viewsets.ModelViewSet):
 class SiteReportActivityViewSet(viewsets.ModelViewSet):
     serializer_class = SiteReportActivitySerializer
     permission_classes = (SiteReportPermission,)
+
+    def create(self, request: Request, *args, **kwargs) -> Response:
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        activity = serializer.save()
+        return api_response(
+            self.get_serializer(activity).data,
+            message="Work activity created.",
+            status_code=status.HTTP_201_CREATED,
+        )
+
+    def update(self, request: Request, *args, **kwargs) -> Response:
+        partial = kwargs.pop("partial", False)
+        instance = self.get_object()
+        serializer = self.get_serializer(instance, data=request.data, partial=partial)
+        serializer.is_valid(raise_exception=True)
+        activity = serializer.save()
+        return api_response(
+            self.get_serializer(activity).data,
+            message="Work activity updated.",
+        )
+
+    def partial_update(self, request: Request, *args, **kwargs) -> Response:
+        kwargs["partial"] = True
+        return self.update(request, *args, **kwargs)
 
     def get_queryset(self):
         queryset = SiteReportActivity.objects.select_related(
@@ -828,6 +855,16 @@ class EquipmentUsagePermission(BasePermission):
             )
             if project_id:
                 project = Project.objects.filter(pk=project_id).first()
+        if project is None:
+            report_id = request.data.get("report") or request.query_params.get(
+                "report"
+            )
+            if report_id:
+                report = SiteReport.objects.filter(pk=report_id).select_related(
+                    "project"
+                ).first()
+                if report is not None:
+                    project = report.project
         if project is None:
             return False
         if getattr(request.user, "is_superuser", False):
