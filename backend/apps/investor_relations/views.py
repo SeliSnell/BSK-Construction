@@ -229,6 +229,10 @@ class InvestorRelationshipGrantViewSet(viewsets.ModelViewSet):
                 grant.revoked_by = self.request.user
                 grant.revoked_at = timezone.now()
                 grant.save(update_fields=("revoked_by", "revoked_at", "updated_at"))
+            else:
+                grant.revoked_by = None
+                grant.revoked_at = None
+                grant.save(update_fields=("revoked_by", "revoked_at", "updated_at"))
         record_model_change(
             actor=self.request.user,
             entity=grant,

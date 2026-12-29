@@ -41,14 +41,14 @@ type Schedule = {
 }
 type Tab = 'schedule' | 'packages' | 'tasks' | 'dependencies' | 'milestones'
 
-export function PlanningPage({ projects, canManage }: { projects: Project[]; canManage: boolean }) {
+export function PlanningPage({ projects, canManage, activeProjectId }: { projects: Project[]; canManage: boolean; activeProjectId?: string }) {
   const [packages, setPackages] = useState<Package[]>([])
   const [tasks, setTasks] = useState<Task[]>([])
   const [milestones, setMilestones] = useState<Milestone[]>([])
   const [milestoneDisclosures, setMilestoneDisclosures] = useState<MilestoneDisclosure[]>([])
   const [dependencies, setDependencies] = useState<Dependency[]>([])
   const [schedule, setSchedule] = useState<Schedule | null>(null)
-  const [selectedProjectId, setSelectedProjectId] = useState('')
+  const [selectedProjectId, setSelectedProjectId] = useState(activeProjectId ?? '')
   const [formProjectId, setFormProjectId] = useState('')
   const [assignees, setAssignees] = useState<AssigneeOption[]>([])
   const [assignedTo, setAssignedTo] = useState('')
@@ -103,8 +103,9 @@ export function PlanningPage({ projects, canManage }: { projects: Project[]; can
   }, [projectScope])
 
   useEffect(() => {
-    if (!selectedProjectId && projects.length) setSelectedProjectId(projects[0].id)
-  }, [projects, selectedProjectId])
+    if (activeProjectId && projects.some((project) => project.id === activeProjectId)) setSelectedProjectId(activeProjectId)
+    else if (!selectedProjectId && projects.length) setSelectedProjectId(projects[0].id)
+  }, [projects, selectedProjectId, activeProjectId])
 
   useEffect(() => {
     const controller = new AbortController()

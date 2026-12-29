@@ -37,7 +37,7 @@ type Delivery = {
   items: { material_name: string; accepted_quantity: string; rejected_quantity: string }[]
 }
 type Location = { id: string; code: string; name: string; project: string | null; is_active: boolean }
-type Props = { organizationId: string; organizationName: string; projects: Project[]; permissions: Set<string> }
+type Props = { organizationId: string; organizationName: string; projects: Project[]; permissions: Set<string>; activeProjectId?: string }
 type Tab = 'requests' | 'purchases' | 'orders' | 'deliveries' | 'suppliers'
 
 function errorMessage(error: unknown) {
@@ -55,7 +55,7 @@ function errorMessage(error: unknown) {
   return typeof error.details === 'string' ? error.details : error.message
 }
 
-export function ProcurementPage({ organizationId, organizationName, projects, permissions }: Props) {
+export function ProcurementPage({ organizationId, organizationName, projects, permissions, activeProjectId }: Props) {
   const canRequest = permissions.has('materials-request')
   const canProcure = permissions.has('procurement-manage')
   const canSubmitPurchase = permissions.has('purchase-requests-submit')
@@ -90,7 +90,7 @@ export function ProcurementPage({ organizationId, organizationName, projects, pe
     | { kind: 'supplier'; record: Supplier }
     | null
   >(null)
-  const [requestProjectId, setRequestProjectId] = useState(reportContext?.project ?? '')
+  const [requestProjectId, setRequestProjectId] = useState(reportContext?.project ?? activeProjectId ?? projects[0]?.id ?? '')
   const [requestSiteId, setRequestSiteId] = useState(reportContext?.site ?? '')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)

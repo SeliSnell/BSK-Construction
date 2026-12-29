@@ -4,7 +4,11 @@ from rest_framework.permissions import BasePermission
 from apps.accounts.permissions import user_has_permission
 from apps.accounts.models import RoleAssignment
 
-from .models import InvestorUpdateApproverAssignment
+from .models import (
+    InvestorRelationship,
+    InvestorRelationshipGrant,
+    InvestorUpdateApproverAssignment,
+)
 
 
 def has_scoped_approval_authority(
@@ -123,16 +127,21 @@ class InvestorContentManagementPermission(BasePermission):
             if action in {"update", "partial_update", "destroy"}
             else "investor-relations-view"
         )
+        organization_id = getattr(obj, "organization_id", None)
+        if organization_id is None:
+            organization_id = getattr(getattr(obj, "relationship", None), "organization_id", None)
+        if organization_id is None:
+            return False
         permitted = user_has_permission(
             request.user,
             permission_code,
-            organization_id=obj.organization_id,
+            organization_id=organization_id,
         )
         if permission_code == "investor-relations-view":
             permitted = permitted or user_has_permission(
                 request.user,
                 "investor-relations-manage",
-                organization_id=obj.organization_id,
+                organization_id=organization_id,
             )
         return permitted
 
@@ -148,10 +157,11 @@ class InvestorUpdatePermission(BasePermission):
         action = getattr(view, "action", None)
         if action in {"review", "publish", "withdraw"}:
             return True
-        permission_code = (
-            "investor-relations-manage"
-            if action in {"create", "update", "partial_update", "submit", "revise"}
-            else "investor-relations-view"
+        is_draft_action = action in {"create", "update", "partial_update", "submit", "revise"}
+        permission_codes = (
+            ("investor-relations-manage", "investor-updates-draft")
+            if is_draft_action
+            else ("investor-relations-view",)
         )
         organization_id = (
             request.data.get("organization")
@@ -159,11 +169,14 @@ class InvestorUpdatePermission(BasePermission):
         )
         project_id = request.data.get("project")
         if organization_id:
-            permitted = user_has_permission(
-                request.user,
-                permission_code,
-                organization_id=organization_id,
-                project_id=project_id,
+            permitted = any(
+                user_has_permission(
+                    request.user,
+                    code,
+                    organization_id=organization_id,
+                    project_id=project_id,
+                )
+                for code in permission_codes
             )
             if action in {"list", "retrieve"}:
                 permitted = permitted or user_has_permission(
@@ -178,9 +191,9 @@ class InvestorUpdatePermission(BasePermission):
             organization__is_active=True,
             role__is_active=True,
             role__permissions__code__in=(
-                (permission_code, "investor-relations-manage")
+                ("investor-relations-view", "investor-relations-manage")
                 if action in {"list", "retrieve"}
-                else (permission_code,)
+                else permission_codes
             ),
         ).exists()
         if action in {"list", "retrieve"}:
@@ -201,16 +214,20 @@ class InvestorUpdatePermission(BasePermission):
             )
         if action == "retrieve" and has_update_approval_authority(request.user, obj):
             return True
-        permission_code = (
-            "investor-relations-manage"
-            if action in {"update", "partial_update", "submit", "revise"}
-            else "investor-relations-view"
+        is_draft_action = action in {"update", "partial_update", "submit", "revise"}
+        permission_codes = (
+            ("investor-relations-manage", "investor-updates-draft")
+            if is_draft_action
+            else ("investor-relations-view",)
         )
-        if not user_has_permission(
-            request.user,
-            permission_code,
-            organization_id=obj.organization_id,
-            project_id=obj.project_id,
+        if not any(
+            user_has_permission(
+                request.user,
+                code,
+                organization_id=obj.organization_id,
+                project_id=obj.project_id,
+            )
+            for code in permission_codes
         ):
             return False
         if action in {"update", "partial_update", "submit"}:
@@ -405,6 +422,21 @@ class InvestorRelationshipPermission(BasePermission):
                 organization_id = InvestorRelationship.objects.filter(
                     pk=request.data["relationship"],
                 ).values_list("organization_id", flat=True).first()
+        if is_manage_action and organization_id is None:
+            grant_id = getattr(view, "kwargs", {}).get("pk")
+            if getattr(view, "basename", None) == "investor-relationship-grant" and grant_id:
+                grant = InvestorRelationshipGrant.objects.filter(pk=grant_id).select_related(
+                    "relationship"
+                ).first()
+                organization_id = (
+                    grant.relationship.organization_id if grant is not None else None
+                )
+            elif getattr(view, "basename", None) == "investor-relationship" and grant_id:
+                relationship_id = getattr(view, "kwargs", {}).get("pk")
+                if relationship_id:
+                    organization_id = InvestorRelationship.objects.filter(
+                        pk=relationship_id,
+                    ).values_list("organization_id", flat=True).first()
         permitted = user_has_permission(
             request.user,
             permission_code,

@@ -18,7 +18,7 @@ function today() { return new Date().toISOString().slice(0, 10) }
 function messageFor(error: unknown, fallback: string) { return error instanceof ApiError ? error.message : fallback }
 function label(value: string) { return value.replaceAll('_', ' ') }
 
-export function GovernancePage({ projects, permissions }: { projects: Project[]; permissions: Set<string> }) {
+export function GovernancePage({ projects, permissions, activeProjectId }: { projects: Project[]; permissions: Set<string>; activeProjectId?: string }) {
   const canViewIssues = permissions.has('issues-view') || permissions.has('issues-manage')
   const canManageIssues = permissions.has('issues-manage')
   const canViewQuality = permissions.has('quality-view') || permissions.has('quality-manage')
@@ -34,12 +34,12 @@ export function GovernancePage({ projects, permissions }: { projects: Project[];
   const [actions, setActions] = useState<CorrectiveAction[]>([])
   const [observations, setObservations] = useState<Observation[]>([])
   const [showForm, setShowForm] = useState(false)
-  const [formProjectId, setFormProjectId] = useState('')
+  const [formProjectId, setFormProjectId] = useState(activeProjectId ?? '')
   const [sourceType, setSourceType] = useState<'issue' | 'inspection' | 'observation'>('issue')
   const [issueEdits, setIssueEdits] = useState<Record<string, { status: string; resolution_note: string }>>({})
   const [riskEdits, setRiskEdits] = useState<Record<string, { status: string; resolution_note: string }>>({})
   const [actionEdits, setActionEdits] = useState<Record<string, { status: string; resolution_note: string }>>({})
-  const [projectFilter, setProjectFilter] = useState('all')
+  const [projectFilter, setProjectFilter] = useState(activeProjectId ?? 'all')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -67,6 +67,12 @@ export function GovernancePage({ projects, permissions }: { projects: Project[];
   }, [canManageQuality, canViewIssues, canViewQuality, projects])
 
   useEffect(() => { if (availableTabs.length && !availableTabs.some(([id]) => id === tab)) setTab(availableTabs[0][0]) }, [availableTabs, tab])
+  useEffect(() => {
+    if (activeProjectId && projects.some((project) => project.id === activeProjectId)) {
+      setProjectFilter(activeProjectId)
+      setFormProjectId(activeProjectId)
+    }
+  }, [activeProjectId, projects])
   useEffect(() => { const controller = new AbortController(); void reload(controller.signal); return () => controller.abort() }, [reload])
 
   async function submit(event: FormEvent<HTMLFormElement>) {

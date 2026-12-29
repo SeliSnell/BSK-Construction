@@ -15,7 +15,7 @@ type Disclosure = { id: string; document_version: string; document_id: string; d
 function errorText(cause: unknown) { return cause instanceof ApiError ? cause.message : 'The document request could not be completed.' }
 function formatSize(bytes: number) { return bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / (1024 * 1024)).toFixed(1)} MB` }
 
-export function DocumentsPage({ projects, organizationId, canViewDocuments, canManageDocuments, canManageDisclosures, canRequestDisclosures }: { projects: Project[]; organizationId: string; canViewDocuments: boolean; canManageDocuments: boolean; canManageDisclosures: boolean; canRequestDisclosures: boolean }) {
+export function DocumentsPage({ projects, organizationId, canViewDocuments, canManageDocuments, canManageDisclosures, canRequestDisclosures, activeProjectId }: { projects: Project[]; organizationId: string; canViewDocuments: boolean; canManageDocuments: boolean; canManageDisclosures: boolean; canRequestDisclosures: boolean; activeProjectId?: string }) {
   const [categories, setCategories] = useState<Category[]>([])
   const [documents, setDocuments] = useState<DocumentRecord[]>([])
   const [packages, setPackages] = useState<WorkPackage[]>([])
@@ -24,11 +24,11 @@ export function DocumentsPage({ projects, organizationId, canViewDocuments, canM
   const [documentGrants, setDocumentGrants] = useState<Grant[]>([])
   const [disclosures, setDisclosures] = useState<Disclosure[]>([])
   const [selectedRecipients, setSelectedRecipients] = useState<Record<string, string[]>>({})
-  const [selectedProjectId, setSelectedProjectId] = useState('')
+  const [selectedProjectId, setSelectedProjectId] = useState(activeProjectId ?? '')
   const [showForm, setShowForm] = useState(false)
   const [expandedId, setExpandedId] = useState('')
   const [versionsByDocument, setVersionsByDocument] = useState<Record<string, Version[]>>({})
-  const [formProjectId, setFormProjectId] = useState('')
+  const [formProjectId, setFormProjectId] = useState(activeProjectId ?? '')
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -65,8 +65,12 @@ export function DocumentsPage({ projects, organizationId, canViewDocuments, canM
     finally { if (!signal?.aborted) setLoading(false) }
   }, [canManageDisclosures, canManageDocuments, canRequestDisclosures, canViewDocuments, organizationId, projects])
 
-  useEffect(() => { if (!selectedProjectId && projects.length) setSelectedProjectId(projects[0].id) }, [projects, selectedProjectId])
-  useEffect(() => { if (!formProjectId && projects.length) setFormProjectId(projects[0].id) }, [projects, formProjectId])
+  useEffect(() => {
+    if (activeProjectId && projects.some((project) => project.id === activeProjectId)) {
+      setSelectedProjectId(activeProjectId)
+      setFormProjectId(activeProjectId)
+    } else if (!selectedProjectId && projects.length) setSelectedProjectId(projects[0].id)
+  }, [activeProjectId, projects, selectedProjectId])
   useEffect(() => { const controller = new AbortController(); void reload(controller.signal); return () => controller.abort() }, [reload])
 
   async function submit(event: FormEvent<HTMLFormElement>) {

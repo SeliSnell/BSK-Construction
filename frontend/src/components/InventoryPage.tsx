@@ -32,7 +32,7 @@ type Allocation = {
   destination_location: string; destination_location_name: string; purchase_request_line: string | null
   allocated_quantity: string; remaining_quantity: string; notes: string; created_at: string
 }
-type Props = { organizationId: string; organizationName: string; projects: Project[]; canManage: boolean; canLinkPurchaseRequests: boolean }
+type Props = { organizationId: string; organizationName: string; projects: Project[]; canManage: boolean; canLinkPurchaseRequests: boolean; activeProjectId?: string }
 
 function errorMessage(error: unknown) {
   if (!(error instanceof ApiError)) return 'The inventory service could not be reached.'
@@ -49,7 +49,7 @@ function errorMessage(error: unknown) {
   return typeof error.details === 'string' ? error.details : error.message
 }
 
-export function InventoryPage({ organizationId, organizationName, projects, canManage, canLinkPurchaseRequests }: Props) {
+export function InventoryPage({ organizationId, organizationName, projects, canManage, canLinkPurchaseRequests, activeProjectId }: Props) {
   const [materials, setMaterials] = useState<Material[]>([])
   const [suppliers, setSuppliers] = useState<SupplierOption[]>([])
   const [locations, setLocations] = useState<Location[]>([])
@@ -61,7 +61,7 @@ export function InventoryPage({ organizationId, organizationName, projects, canM
   const [tab, setTab] = useState<'materials' | 'locations' | 'balances' | 'movements' | 'allocations'>('materials')
   const [editingMaterial, setEditingMaterial] = useState<Material | null>(null)
   const [editingLocation, setEditingLocation] = useState<Location | null>(null)
-  const [locationProjectId, setLocationProjectId] = useState('')
+  const [locationProjectId, setLocationProjectId] = useState(activeProjectId ?? '')
   const [detailItem, setDetailItem] = useState<
     | { kind: 'material'; record: Material }
     | { kind: 'location'; record: Location }
@@ -70,7 +70,7 @@ export function InventoryPage({ organizationId, organizationName, projects, canM
     | { kind: 'allocation'; record: Allocation }
     | null
   >(null)
-  const [allocationProjectId, setAllocationProjectId] = useState('')
+  const [allocationProjectId, setAllocationProjectId] = useState(activeProjectId ?? '')
   const [allocationMaterialId, setAllocationMaterialId] = useState('')
   const [allocationSourceId, setAllocationSourceId] = useState('')
   const [allocationDestinationId, setAllocationDestinationId] = useState('')

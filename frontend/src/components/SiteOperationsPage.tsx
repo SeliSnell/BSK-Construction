@@ -47,6 +47,7 @@ type Props = {
   canViewObservations: boolean; canManageObservations: boolean
   canManageWorkforce: boolean; canRequestMaterials: boolean
   canViewEquipment: boolean; canManageEquipment: boolean
+  activeProjectId?: string
   onNavigate: (page: string) => void
 }
 
@@ -79,13 +80,13 @@ const PAGE_SIZE = 15
 export function SiteOperationsPage({
   projects, canSubmit, canReview, canViewConsumption, canManageConsumption,
   canViewObservations, canManageObservations, canManageWorkforce, canRequestMaterials,
-  canViewEquipment, canManageEquipment, onNavigate,
+  canViewEquipment, canManageEquipment, activeProjectId, onNavigate,
 }: Props) {
   // Top-level tab
   const [mainTab, setMainTab] = useState<MainTab>('reports')
 
   // Filter state (reports tab)
-  const [filterProject, setFilterProject] = useState(projects[0]?.id ?? '')
+  const [filterProject, setFilterProject] = useState(activeProjectId ?? projects[0]?.id ?? '')
   const [filterSite, setFilterSite] = useState('')
   const [filterStatus, setFilterStatus] = useState('')
   const [filterDateFrom, setFilterDateFrom] = useState('')
@@ -135,6 +136,13 @@ export function SiteOperationsPage({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const detailController = useRef<AbortController | null>(null)
+
+  useEffect(() => {
+    if (activeProjectId && projects.some((project) => project.id === activeProjectId)) {
+      setFilterProject(activeProjectId)
+      setFormProjectId(activeProjectId)
+    }
+  }, [activeProjectId, projects])
 
   // Load sites when project filter changes
   useEffect(() => {

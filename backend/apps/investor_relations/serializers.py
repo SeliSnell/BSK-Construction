@@ -562,11 +562,19 @@ class InvestorUpdateSerializer(serializers.ModelSerializer):
                 InvestorUpdate.Status.DRAFT,
                 InvestorUpdate.Status.RETURNED,
             }
-            and user_has_permission(
-                user,
-                "investor-relations-manage",
-                update.organization_id,
-                update.project_id,
+            and (
+                user_has_permission(
+                    user,
+                    "investor-relations-manage",
+                    update.organization_id,
+                    update.project_id,
+                )
+                or user_has_permission(
+                    user,
+                    "investor-updates-draft",
+                    update.organization_id,
+                    update.project_id,
+                )
             )
         )
 

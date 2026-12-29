@@ -25,7 +25,7 @@ type Submission = {
   reviewer_comment: string; created_by: number | null
 }
 type Tab = 'contractors' | 'assignments' | 'contracts' | 'progress'
-type Props = { organizationId: string; projects: Project[]; userId: number; canManage: boolean; canSubmit: boolean }
+type Props = { organizationId: string; projects: Project[]; userId: number; canManage: boolean; canSubmit: boolean; activeProjectId?: string }
 
 function apiError(error: unknown) {
   if (!(error instanceof ApiError)) return 'The contractor service could not be reached.'
@@ -42,7 +42,7 @@ function apiError(error: unknown) {
   return typeof error.details === 'string' ? error.details : error.message
 }
 
-export function ContractorsPage({ organizationId, projects, userId, canManage, canSubmit }: Props) {
+export function ContractorsPage({ organizationId, projects, userId, canManage, canSubmit, activeProjectId }: Props) {
   const [assignments, setAssignments] = useState<Assignment[]>([])
   const [contractors, setContractors] = useState<Contractor[]>([])
   const [contracts, setContracts] = useState<Contract[]>([])
@@ -253,7 +253,7 @@ export function ContractorsPage({ organizationId, projects, userId, canManage, c
             <label>Status<select defaultValue={editingContractor ? String(editingContractor.is_active) : 'true'} name="is_active"><option value="true">Active</option><option value="false">Inactive</option></select></label>
             <label className="api-form-wide">Description<textarea defaultValue={editingContractor?.description ?? ''} name="description" rows={2} /></label>
           </> : activeTab === 'assignments' ? <>
-            <label>Project<select defaultValue={editingAssignment?.project ?? (projects.length === 1 ? projects[0].id : '')} name="project" required><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+            <label>Project<select defaultValue={editingAssignment?.project ?? activeProjectId ?? (projects.length === 1 ? projects[0].id : '')} name="project" required><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
             <label>Contractor<select defaultValue={editingAssignment?.contractor ?? ''} name="contractor" required><option value="">Select contractor</option>{contractors.filter((c) => c.is_active || c.id === editingAssignment?.contractor).map((c) => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</select></label>
             <label>Role title<select onChange={(e) => setRoleChoice(e.target.value)} value={roleChoice}><option value="">Select role</option>{CONTRACTOR_ROLES.map((r) => <option key={r} value={r}>{r}</option>)}<option value="__other__">Other (specify)</option></select></label>
             {roleChoice === '__other__' && <label>Custom role title<input maxLength={150} onChange={(e) => setCustomRoleTitle(e.target.value)} placeholder="Enter role title" required value={customRoleTitle} /></label>}

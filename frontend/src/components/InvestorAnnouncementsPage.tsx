@@ -36,7 +36,7 @@ type Announcement = {
   organization: string
   development: string | null
   project: string | null
-  content_type: 'announcement'
+  content_type: 'update' | 'announcement'
   title: string
   body: string
   status: string
@@ -61,6 +61,8 @@ type Props = {
   organizationName: string
   projects: Project[]
   canManage: boolean
+  canDraft: boolean
+  activeProjectId?: string
 }
 type ScopeType = 'project' | 'development'
 
@@ -81,7 +83,7 @@ function activeForDisclosure(status: string, from: string, until: string | null,
   return status === 'active' && from <= today && (!until || until >= today)
 }
 
-export function InvestorAnnouncementsPage({ organizationId, organizationName, projects, canManage }: Props) {
+export function InvestorAnnouncementsPage({ organizationId, organizationName, projects, canManage, canDraft, activeProjectId }: Props) {
   const [activeTab, setActiveTab] = useState<'announcements' | 'investors'>('announcements')
   const [announcements, setAnnouncements] = useState<Announcement[]>([])
   const [developments, setDevelopments] = useState<Development[]>([])
@@ -94,9 +96,12 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
   const [today, setToday] = useState('')
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [lifecycleFilter, setLifecycleFilter] = useState<'submitted' | 'approved' | 'published' | 'draft' | 'returned' | 'all'>(canManage ? 'submitted' : 'all')
+  const [reviewComments, setReviewComments] = useState<Record<string, string>>({})
   const [editing, setEditing] = useState<Announcement | null>(null)
+  const [contentType, setContentType] = useState<'update' | 'announcement'>('update')
   const [scopeType, setScopeType] = useState<ScopeType>(projects.length ? 'project' : 'development')
-  const [projectId, setProjectId] = useState('')
+  const [projectId, setProjectId] = useState(activeProjectId ?? '')
   const [developmentId, setDevelopmentId] = useState('')
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
@@ -109,11 +114,11 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
     try {
       setToday(new Date().toISOString().slice(0, 10))
       const updateResult = await apiList<Announcement>(
-        '/api/investor-relations/management/updates/?content_type=announcement&page_size=100',
+        `/api/investor-relations/management/updates/?page_size=100`,
         signal,
       )
       setAnnouncements(unwrapList(updateResult).filter((item) => item.organization === organizationId))
-      if (canManage) {
+      if (canManage || canDraft) {
         const [developmentResult, phaseResult, relationshipResult, grantResult, groupResult] = await Promise.all([
           apiList<Development>(`/api/projects/developments/?organization=${encodeURIComponent(organizationId)}&page_size=100`, signal),
           apiList<DevelopmentPhase>(`/api/projects/phases/?organization=${encodeURIComponent(organizationId)}&page_size=100`, signal),
@@ -132,7 +137,7 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
     } finally {
       setLoading(false)
     }
-  }, [organizationId, canManage])
+  }, [organizationId, canManage, canDraft])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -141,10 +146,17 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
     return () => controller.abort()
   }, [reload])
 
+  useEffect(() => {
+    if (!editing && scopeType === 'project' && activeProjectId && projects.some((project) => project.id === activeProjectId)) {
+      setProjectId(activeProjectId)
+    }
+  }, [activeProjectId, editing, projects, scopeType])
+
   const eligibleRelationships = useMemo(() => {
+    const grantCategory = contentType === 'update' ? 'approved_updates' : 'announcements'
     const announcementGrants = new Set(
       grants
-        .filter((grant) => grant.content_category === 'announcements'
+        .filter((grant) => grant.content_category === grantCategory
           && activeForDisclosure(grant.status, grant.effective_from, grant.effective_until, today))
         .map((grant) => grant.relationship),
     )
@@ -161,7 +173,7 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
       }
       return Boolean(developmentId) && relationship.development === developmentId
     })
-  }, [grants, organizationId, projectId, projects, phases, relationships, scopeType, developmentId, today])
+  }, [grants, organizationId, projectId, projects, phases, relationships, scopeType, developmentId, today, contentType])
 
   const eligibleRelationshipIds = useMemo(
     () => new Set(eligibleRelationships.map((relationship) => relationship.id)),
@@ -173,8 +185,14 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
     && group.relationships.every((relationshipId) => eligibleRelationshipIds.has(relationshipId))
   )), [eligibleRelationshipIds, groups, organizationId])
 
+  const lifecycleAnnouncements = useMemo(() => {
+    if (lifecycleFilter === 'all') return announcements
+    return announcements.filter((announcement) => announcement.status === lifecycleFilter)
+  }, [announcements, lifecycleFilter])
+
   function clearForm() {
     setEditing(null)
+    setContentType('update')
     setTitle('')
     setBody('')
     setAudienceRelationshipIds([])
@@ -185,6 +203,7 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
 
   function startEditing(announcement: Announcement) {
     setEditing(announcement)
+    setContentType(announcement.content_type)
     setTitle(announcement.title)
     setBody(announcement.body)
     setAudienceRelationshipIds(announcement.audience_relationships)
@@ -205,7 +224,7 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
       organization: organizationId,
       development: scopeType === 'development' ? developmentId || null : null,
       project: scopeType === 'project' ? projectId || null : null,
-      content_type: 'announcement',
+      content_type: contentType,
       title: title.trim(),
       body: body.trim(),
       audience_relationships: audienceRelationshipIds,
@@ -258,9 +277,12 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
   }
 
   async function review(announcement: Announcement, decision: 'approved' | 'returned' | 'rejected') {
-    const comment = decision === 'approved' ? '' : window.prompt(`Add a reason for ${decision === 'returned' ? 'returning' : 'rejecting'} this announcement:`)
-    if (decision !== 'approved' && comment === null) return
-    await runAction(announcement, 'review', { decision, comment: comment ?? '' })
+    const comment = reviewComments[announcement.id]?.trim() ?? ''
+    if (decision !== 'approved' && !comment) {
+      setError(`Add a reason before ${decision === 'returned' ? 'returning' : 'rejecting'} this ${announcement.content_type}.`)
+      return
+    }
+    await runAction(announcement, 'review', { decision, comment })
   }
 
   async function revise(announcement: Announcement) {
@@ -311,18 +333,20 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
         >
           Announcements
         </button>
-        <button
-          aria-selected={activeTab === 'investors'}
-          className={activeTab === 'investors' ? 'active' : ''}
-          role="tab"
-          type="button"
-          onClick={() => setActiveTab('investors')}
-        >
-          Investors &amp; Access
-        </button>
+        {canManage && (
+          <button
+            aria-selected={activeTab === 'investors'}
+            className={activeTab === 'investors' ? 'active' : ''}
+            role="tab"
+            type="button"
+            onClick={() => setActiveTab('investors')}
+          >
+            Investors &amp; Access
+          </button>
+        )}
       </div>
 
-      {activeTab === 'investors' ? (
+      {activeTab === 'investors' && canManage ? (
         <InvestorManagementPanel
           organizationId={organizationId}
           projects={projects}
@@ -333,7 +357,7 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
       {error && <div className="api-alert" role="alert">{error}</div>}
       {notice && <div className="api-notice" role="status">{notice}</div>}
 
-      {canManage && (
+      {canDraft && (
         <form className="panel api-form investor-announcement-form" onSubmit={(event) => void saveDraft(event)}>
           <div className="panel-header">
             <div>
@@ -342,8 +366,19 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
             </div>
             {editing && <button className="button button-secondary" type="button" onClick={clearForm}>Cancel editing</button>}
           </div>
-          <p className="form-guidance">Only selected active relationships with an announcement grant can receive this content. Publication requires independent review.</p>
+          <p className="form-guidance">Only selected active relationships with {contentType === 'update' ? 'approved update' : 'announcement'} grant access can receive this content. Publication requires independent review.</p>
           <div className="api-form-grid">
+            <label>
+              Content Type
+              <select value={contentType} onChange={(event) => {
+                setContentType(event.target.value as 'update' | 'announcement')
+                setAudienceRelationshipIds([])
+                setAudienceGroupIds([])
+              }}>
+                <option value="update">Update</option>
+                <option value="announcement">Announcement</option>
+              </select>
+            </label>
             <label>
               Disclosure scope
               <select value={scopeType} onChange={(event) => {
@@ -387,7 +422,7 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
               <input maxLength={200} required value={title} onChange={(event) => setTitle(event.target.value)} />
             </label>
             <label className="api-form-wide investor-announcement-body">
-              Announcement
+              {contentType === 'update' ? 'Body' : 'Announcement'}
               <textarea rows={5} required value={body} onChange={(event) => setBody(event.target.value)} />
             </label>
           </div>
@@ -442,11 +477,32 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
       <section className="panel investor-announcement-queue">
         <div className="panel-header">
           <div><span className="eyebrow">REVIEW & PUBLICATION</span><h2>Announcement lifecycle</h2></div>
-          <span className="investor-record-count">{announcements.length} records</span>
+          <span className="investor-record-count">{lifecycleAnnouncements.length} records</span>
         </div>
-        {loading ? <LoadingState label="Loading announcements" /> : announcements.length ? (
+        <div className="module-tabs secondary-tabs lifecycle-tabs" role="tablist" aria-label="Investor update lifecycle">
+          {([
+            ['submitted', 'Needs review'],
+            ['approved', 'Approved'],
+            ['published', 'Published'],
+            ['draft', 'Draft'],
+            ['returned', 'Returned'],
+            ['all', 'All'],
+          ] as const).map(([status, label]) => (
+            <button
+              key={status}
+              aria-selected={lifecycleFilter === status}
+              className={lifecycleFilter === status ? 'active' : ''}
+              onClick={() => setLifecycleFilter(status)}
+              role="tab"
+              type="button"
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {loading ? <LoadingState label="Loading announcements" /> : lifecycleAnnouncements.length ? (
           <div className="investor-announcement-records">
-            {announcements.map((announcement) => (
+            {lifecycleAnnouncements.map((announcement) => (
               <article className="investor-announcement-record" key={announcement.id}>
                 <div className="investor-announcement-record-main">
                   <div className="investor-update-meta">
@@ -457,10 +513,19 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
                   <h3>{announcement.title}</h3>
                   <p>{announcement.body}</p>
                   <small>
-                    {announcement.project ? 'Project-scoped' : 'Development-scoped'}
+                    {announcement.content_type === 'update' ? 'Investor update' : 'Announcement'}
+                    {' · '}{announcement.project ? `Project ${projects.find((project) => project.id === announcement.project)?.code ?? ''}` : 'Development-scoped'}
                     {' · '}Created {formatDate(announcement.created_at)}
                     {announcement.published_at && ` · Published ${formatDate(announcement.published_at)}`}
                   </small>
+                  {announcement.audience_relationships.length > 0 && (
+                    <p className="investor-audience-summary">
+                      <strong>Audience:</strong>{' '}
+                      {announcement.audience_relationships.map((relationshipId) =>
+                        relationships.find((relationship) => relationship.id === relationshipId)?.name ?? 'Investor relationship',
+                      ).join(', ')}
+                    </p>
+                  )}
                   {announcement.revision_reason && <p className="investor-review-note"><strong>Correction reason:</strong> {announcement.revision_reason}</p>}
                   {announcement.review_comment && <p className="investor-review-note"><strong>Reviewer note:</strong> {announcement.review_comment}</p>}
                 </div>
@@ -469,6 +534,17 @@ export function InvestorAnnouncementsPage({ organizationId, organizationName, pr
                   {announcement.can_submit && <button className="button-secondary" disabled={saving} onClick={() => void runAction(announcement, 'submit')} type="button">Submit for review</button>}
                   {announcement.can_review && (
                     <>
+                      <label className="investor-review-comment">
+                        <span>Review note {announcement.status === 'submitted' ? '(required to return or reject)' : ''}</span>
+                        <textarea
+                          rows={3}
+                          value={reviewComments[announcement.id] ?? ''}
+                          onChange={(event) => setReviewComments((current) => ({
+                            ...current,
+                            [announcement.id]: event.target.value,
+                          }))}
+                        />
+                      </label>
                       <button className="button-primary" disabled={saving} onClick={() => void review(announcement, 'approved')} type="button">Approve</button>
                       <button className="button-secondary" disabled={saving} onClick={() => void review(announcement, 'returned')} type="button">Return</button>
                       <button className="button-secondary danger-text" disabled={saving} onClick={() => void review(announcement, 'rejected')} type="button">Reject</button>

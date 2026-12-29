@@ -520,6 +520,27 @@ button:disabled {
   gap: 13px;
 }
 
+.active-project-switcher {
+  display: grid;
+  min-width: 210px;
+  gap: 2px;
+  color: #8996a0;
+  font-size: 9px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+
+.active-project-switcher select {
+  max-width: 240px;
+  height: 34px;
+  border: 1px solid #29343d;
+  border-radius: 6px;
+  background: #141b22;
+  color: #e0e7eb;
+  font-size: 12px;
+  padding: 0 28px 0 10px;
+}
+
 .demo-pill {
   display: inline-flex;
   align-items: center;
@@ -618,6 +639,21 @@ button:disabled {
 .api-form-grid .api-form-wide { grid-column: 1 / -1; }
 .api-form textarea { resize: vertical; }
 .api-form-actions { display: flex; justify-content: flex-end; gap: 9px; margin-top: 19px; }
+.inline-category-form {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 4px 0 8px;
+  padding: 14px;
+  border: 1px solid var(--line-soft);
+  border-radius: 8px;
+  background: #111820;
+}
+.inline-category-form button {
+  align-self: end;
+  width: fit-content;
+}
 .module-tabs { display: flex; gap: 5px; max-width: 100%; margin: 0 0 16px; padding: 4px; border: 1px solid var(--line-soft); border-radius: 9px; background: #121920; overflow-x: auto; width: fit-content; }
 .module-tabs button { flex: 0 0 auto; min-height: 34px; padding: 0 13px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
 .module-tabs button.active { background: var(--panel-bg-raised); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--line); }
@@ -1960,6 +1996,10 @@ button:disabled {
   .today-date {
     display: none;
   }
+
+  .active-project-switcher {
+    min-width: 170px;
+  }
 }
 
 @media (max-width: 720px) {
@@ -2019,6 +2059,18 @@ button:disabled {
 
   .topbar-right {
     gap: 0;
+  }
+
+  .active-project-switcher {
+    min-width: 150px;
+  }
+
+  .active-project-switcher span {
+    display: none;
+  }
+
+  .active-project-switcher select {
+    max-width: 150px;
   }
 
   .topbar-divider {
@@ -2268,8 +2320,8 @@ button:disabled {
 .investor-announcement-record {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  gap: 18px;
-  padding: 16px;
+  gap: 14px;
+  padding: 14px;
   border: 1px solid var(--line-soft);
   border-radius: 9px;
   background: var(--panel-bg-raised);
@@ -2303,6 +2355,40 @@ button:disabled {
   font-weight: 500;
 }
 
+.lifecycle-tabs {
+  margin-bottom: 14px;
+}
+
+.investor-audience-summary {
+  margin-top: 8px !important;
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #111820;
+  color: var(--text-secondary) !important;
+  font-size: 11px !important;
+}
+
+.investor-review-comment {
+  display: grid;
+  width: 100%;
+  flex-basis: 280px;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.investor-review-comment textarea {
+  width: 100%;
+  resize: vertical;
+  border: 1px solid var(--line-soft);
+  border-radius: 7px;
+  background: #111820;
+  color: var(--text-primary);
+  font: inherit;
+  padding: 8px;
+}
+
 .investor-review-note {
   margin-top: 10px !important;
   padding-left: 9px;
@@ -2312,10 +2398,10 @@ button:disabled {
 
 .investor-announcement-actions {
   display: flex;
-  max-width: 190px;
+  max-width: 300px;
   flex-wrap: wrap;
   align-content: flex-start;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 7px;
 }
 
@@ -4018,10 +4104,25 @@ button:disabled {
 
 .relationship-card {
   min-width: 0;
-  padding: 18px;
+  overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 10px;
   background: var(--panel-bg-raised);
+}
+
+.relationship-card-button {
+  display: block;
+  width: 100%;
+  padding: 18px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.relationship-card-button:hover {
+  background: rgb(255 255 255 / 3%);
 }
 
 .relationship-card-top {

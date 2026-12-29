@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { apiDownload, apiList, apiRequest, unwrapList, type CurrentUser } from '../api'
 import { Icon } from './Icon'
+import { DetailModal, type DetailField } from './DetailModal'
 
 type Relationship = {
   id: string
@@ -128,6 +129,9 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
   const [notifications, setNotifications] = useState<InvestorNotification[]>([])
   const [documents, setDocuments] = useState<DocumentRecord[]>([])
   const [selectedProjectId, setSelectedProjectId] = useState('')
+  const [activeSection, setActiveSection] = useState('portfolio')
+  const [selectedUpdate, setSelectedUpdate] = useState<PublishedUpdate | null>(null)
+  const [selectedRelationship, setSelectedRelationship] = useState<Relationship | null>(null)
   const [projectDetail, setProjectDetail] = useState<ProjectDetail | null>(null)
   const [versionsByDocument, setVersionsByDocument] = useState<Record<string, DocumentVersion[]>>({})
   const [expandedDocument, setExpandedDocument] = useState('')
@@ -284,6 +288,21 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
     }
   }
 
+  function navigateInvestorSection(section: string, elementId: string) {
+    setActiveSection(section)
+    document.getElementById(elementId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+
+  const hasUpdateGrant = access?.grants.some((grant) =>
+    grant.content_category === 'approved_updates' && grant.status === 'active'
+  ) ?? false
+  const hasAnnouncementGrant = access?.grants.some((grant) =>
+    grant.content_category === 'announcements' && grant.status === 'active'
+  ) ?? false
+  const hasDocumentGrant = access?.grants.some((grant) =>
+    grant.content_category === 'documents' && grant.status === 'active'
+  ) ?? false
+
   if (loading) {
     return (
       <main className="investor-loading">
@@ -305,38 +324,30 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
         </div>
         <nav className="investor-navigation" aria-label="Investor workspace">
           <p className="navigation-label">YOUR WORKSPACE</p>
-          <button className="navigation-item active" type="button">
+          <button className={`navigation-item${activeSection === 'portfolio' ? ' active' : ''}`} onClick={() => navigateInvestorSection('portfolio', 'investor-portfolio')} type="button">
             <Icon name="overview" size={18} /><span>Portfolio overview</span>
           </button>
-          <button
-            className="navigation-item"
-            type="button"
-            onClick={() => document.getElementById('investor-updates')?.scrollIntoView({ behavior: 'smooth' })}
-          >
-            <Icon name="reports" size={18} /><span>Updates</span>
-            {notifications.some((notification) => !notification.read_at) && <span className="investor-notice-dot" />}
-          </button>
-          <button
-            className="navigation-item"
-            type="button"
-            onClick={() => document.getElementById('investor-announcements')?.scrollIntoView({ behavior: 'smooth' })}
-          >
-            <Icon name="reports" size={18} /><span>Announcements</span>
-          </button>
-          <button
-            className="navigation-item"
-            type="button"
-            onClick={() => document.getElementById('investor-projects')?.scrollIntoView({ behavior: 'smooth' })}
-          >
-            <Icon name="projects" size={18} /><span>Projects</span>
-          </button>
-          <button
-            className="navigation-item"
-            type="button"
-            onClick={() => document.getElementById('investor-documents')?.scrollIntoView({ behavior: 'smooth' })}
-          >
-            <Icon name="documents" size={18} /><span>Documents</span>
-          </button>
+          {hasUpdateGrant && (
+            <button className={`navigation-item${activeSection === 'updates' ? ' active' : ''}`} type="button" onClick={() => navigateInvestorSection('updates', 'investor-updates')}>
+              <Icon name="reports" size={18} /><span>Updates</span>
+              {notifications.some((notification) => !notification.read_at) && <span className="investor-notice-dot" />}
+            </button>
+          )}
+          {hasAnnouncementGrant && (
+            <button className={`navigation-item${activeSection === 'announcements' ? ' active' : ''}`} type="button" onClick={() => navigateInvestorSection('announcements', 'investor-announcements')}>
+              <Icon name="reports" size={18} /><span>Announcements</span>
+            </button>
+          )}
+          {projects.length > 0 && (
+            <button className={`navigation-item${activeSection === 'projects' ? ' active' : ''}`} type="button" onClick={() => navigateInvestorSection('projects', 'investor-projects')}>
+              <Icon name="projects" size={18} /><span>Projects</span>
+            </button>
+          )}
+          {hasDocumentGrant && (
+            <button className={`navigation-item${activeSection === 'documents' ? ' active' : ''}`} type="button" onClick={() => navigateInvestorSection('documents', 'investor-documents')}>
+              <Icon name="documents" size={18} /><span>Documents</span>
+            </button>
+          )}
         </nav>
         <div className="sidebar-bottom">
           <div className="account-card">
@@ -355,7 +366,7 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
           <span className="investor-secure"><span /> Authorized view</span>
         </header>
 
-        <div className="investor-content">
+        <div className="investor-content" id="investor-portfolio">
           {error && <div className="api-alert" role="alert">{error}</div>}
 
           <section className="investor-hero">
@@ -431,6 +442,7 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
                       </div>
                       <h3>{update.title}</h3>
                       <p>{update.body}</p>
+                      <button className="text-button" onClick={() => setSelectedUpdate(update)} type="button">Open update</button>
                     </article>
                   ))}
                 </div>
@@ -454,6 +466,7 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
                     </div>
                     <h3>{announcement.title}</h3>
                     <p>{announcement.body}</p>
+                    <button className="text-button" onClick={() => setSelectedUpdate(announcement)} type="button">Open announcement</button>
                   </article>
                 ))}
               </div>
@@ -462,7 +475,7 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
             )}
           </section>
 
-          <section className="investor-section">
+          <section className="investor-section" id="investor-relationships">
             <div className="investor-section-heading">
               <div><span className="eyebrow">YOUR RELATIONSHIPS</span><h2>Portfolio interests</h2></div>
               <span className="investor-live"><span /> Active</span>
@@ -471,6 +484,12 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
               <div className="relationship-grid">
                 {access.relationships.map((relationship) => (
                   <article className="relationship-card" key={relationship.id}>
+                    <button
+                      aria-label={`View ${relationship.name} details`}
+                      className="relationship-card-button"
+                      onClick={() => setSelectedRelationship(relationship)}
+                      type="button"
+                    >
                     <div className="relationship-card-top">
                       <span className="relationship-icon"><Icon name="trend" size={18} /></span>
                       <span className="relationship-status">Active</span>
@@ -481,6 +500,7 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
                       <span><Icon name="calendar" size={14} /> From {formatDate(relationship.effective_from)}</span>
                       <span>{relationship.scope === 'project' ? 'Project scope' : relationship.scope === 'development' ? 'Development scope' : 'Property / plot scope'}</span>
                     </div>
+                    </button>
                   </article>
                 ))}
               </div>
@@ -611,6 +631,48 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
               )}
             </section>
           )}
+
+          <DetailModal
+            open={Boolean(selectedUpdate)}
+            eyebrow={selectedUpdate?.content_type === 'announcement' ? 'OFFICIAL ANNOUNCEMENT' : 'APPROVED INVESTOR UPDATE'}
+            title={selectedUpdate?.title ?? ''}
+            subtitle={selectedUpdate ? `Published ${formatTimestamp(selectedUpdate.published_at)} · Revision ${selectedUpdate.revision_number}` : undefined}
+            fields={selectedUpdate ? [
+              {
+                label: 'Scope',
+                value: selectedUpdate.project
+                  ? (projects.find((project) => project.id === selectedUpdate.project)?.name ?? 'Project relationship')
+                  : 'Development relationship',
+              },
+              { label: 'Content type', value: selectedUpdate.content_type === 'announcement' ? 'Announcement' : 'Investor update' },
+              { label: 'Relationships', value: access?.relationships.map((relationship) => relationship.name).join(', ') || 'Authorized relationship' },
+            ] : []}
+            description={selectedUpdate?.body}
+            onClose={() => setSelectedUpdate(null)}
+          />
+
+          <DetailModal
+            open={Boolean(selectedRelationship)}
+            eyebrow="AUTHORIZED RELATIONSHIP"
+            title={selectedRelationship?.name ?? ''}
+            subtitle={selectedRelationship ? relationshipLabel(selectedRelationship.relationship_type) : undefined}
+            fields={(() => {
+              if (!selectedRelationship) return [] as DetailField[]
+              const target = selectedRelationship.scope === 'project'
+                ? projects.find((project) => project.id === selectedRelationship.project)?.name
+                : selectedRelationship.scope === 'development'
+                  ? developments.find((development) => development.id === selectedRelationship.development)?.name
+                  : selectedRelationship.property_reference
+              return [
+                { label: 'Relationship status', value: 'Active' },
+                { label: 'Scope', value: selectedRelationship.scope === 'project' ? 'Project' : selectedRelationship.scope === 'development' ? 'Development' : 'Property / plot' },
+                { label: 'Authorized target', value: target || 'Not available' },
+                { label: 'Effective from', value: formatDate(selectedRelationship.effective_from) },
+                { label: 'Effective until', value: selectedRelationship.effective_until ? formatDate(selectedRelationship.effective_until) : 'No end date' },
+              ] as DetailField[]
+            })()}
+            onClose={() => setSelectedRelationship(null)}
+          />
 
           <footer className="investor-footer">
             <span>BSK City Construction &amp; Development</span>

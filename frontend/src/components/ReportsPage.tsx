@@ -18,12 +18,12 @@ function humanize(value: string) { return value.replaceAll('_', ' ').replaceAll(
 function message(cause: unknown) { return cause instanceof ApiError ? cause.message : 'The report request could not be completed.' }
 function csvSafe(value: unknown) { return value == null ? '—' : typeof value === 'object' ? JSON.stringify(value) : String(value) }
 
-export function ReportsPage({ organizationId, permissions }: { organizationId: string; permissions: Set<string> }) {
+export function ReportsPage({ organizationId, permissions, activeProjectId }: { organizationId: string; permissions: Set<string>; activeProjectId?: string }) {
   const availableReports = reports.filter((item) => item.permissions.some((permission) => permissions.has(permission)))
   const [type, setType] = useState<ReportType>(availableReports[0]?.id ?? 'project-status')
   const [options, setOptions] = useState<FilterOptions | null>(null)
   const [report, setReport] = useState<ReportData | null>(null)
-  const [filters, setFilters] = useState<Record<string, string>>({ project: '', phase: '', department: '', contractor: '', status: '', date_from: '', date_to: '' })
+  const [filters, setFilters] = useState<Record<string, string>>({ project: activeProjectId ?? '', phase: '', department: '', contractor: '', status: '', date_from: '', date_to: '' })
   const [loading, setLoading] = useState(false)
   const [exporting, setExporting] = useState('')
   const [error, setError] = useState('')
@@ -36,6 +36,10 @@ export function ReportsPage({ organizationId, permissions }: { organizationId: s
       .catch((cause: unknown) => { if (active) setError(message(cause)) })
     return () => { active = false }
   }, [type, organizationId])
+
+  useEffect(() => {
+    if (activeProjectId) setFilters((current) => ({ ...current, project: activeProjectId }))
+  }, [activeProjectId])
 
   function reportUrl(format?: string) {
     const query = new URLSearchParams({ organization: organizationId })
@@ -70,7 +74,7 @@ export function ReportsPage({ organizationId, permissions }: { organizationId: s
     {error && <div className="api-alert" role="alert">{error}</div>}
     <section className="panel reports-controls">
       <div className="reports-control-grid">
-        <label className="filter-control">Report<select value={type} onChange={(event) => { setType(event.target.value as ReportType); setFilters({ project: '', phase: '', department: '', contractor: '', status: '', date_from: '', date_to: '' }) }}>{availableReports.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
+        <label className="filter-control">Report<select value={type} onChange={(event) => { setType(event.target.value as ReportType); setFilters({ project: activeProjectId ?? '', phase: '', department: '', contractor: '', status: '', date_from: '', date_to: '' }) }}>{availableReports.map((item) => <option key={item.id} value={item.id}>{item.label}</option>)}</select></label>
         <label className="filter-control">Project<select value={filters.project} onChange={(event) => setFilters((current) => ({ ...current, project: event.target.value }))}><option value="">All available projects</option>{options?.projects.map((item) => <option key={item.id} value={item.id}>{item.code ? `${item.code} · ` : ''}{item.name}</option>)}</select></label>
         <label className="filter-control">Phase<select value={filters.phase} onChange={(event) => setFilters((current) => ({ ...current, phase: event.target.value }))}><option value="">All phases</option>{options?.phases.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
         {options?.departments.length ? <label className="filter-control">Department<select value={filters.department} onChange={(event) => setFilters((current) => ({ ...current, department: event.target.value }))}><option value="">All departments</option>{options.departments.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label> : null}

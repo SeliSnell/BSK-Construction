@@ -17,7 +17,7 @@ type ApprovalDecision = { decision: string; reviewer_name: string; comment: stri
 type ApprovalStep = { id: string; definition_name: string; approval_level: number; approver_permission: string; status: string; decision: ApprovalDecision | null }
 export type ApprovalRequest = { id: string; organization: string; project: string; project_name: string; record_type: string; source_label: string; amount: string; status: string; current_level: number; requester_name: string; submitted_at: string; steps: ApprovalStep[]; can_decide: boolean; can_cancel: boolean }
 type FinancialSummary = { project_id: string; project_code: string; project_name: string; currency: string; original_approved_budget: string; approved_revision_count: number; approved_revision_adjustment: string; current_approved_budget: string; approved_expenses: string; contractor_payments_recorded: string; total_recorded_expenditure: string; pending_payment_request_count: number; pending_payment_request_amount: string; approved_unpaid_payment_request_count: number; approved_unpaid_payment_request_amount: string; remaining_budget: string; budget_utilization_percentage: string | null }
-type Props = { organizationId: string; organizationName: string; projects: Project[]; permissions: Set<string> }
+type Props = { organizationId: string; organizationName: string; projects: Project[]; permissions: Set<string>; activeProjectId?: string }
 type Tab = 'summary' | 'approval-queue' | 'categories' | 'budgets' | 'allocations' | 'revisions' | 'expenses' | 'payments' | 'paid' | 'approvals'
 type FinanceRecordTab = Exclude<Tab, 'summary' | 'approval-queue'>
 type EditableResource = 'budget-categories' | 'budgets' | 'budget-lines' | 'expenses' | 'payment-requests' | 'approval-definitions'
@@ -39,7 +39,7 @@ function financeMoney(amount: string | number, currency = 'GHS') {
   return `${currency} ${Number(amount).toLocaleString('en-GH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 }
 
-export function FinancePage({ organizationId, organizationName, projects, permissions }: Props) {
+export function FinancePage({ organizationId, organizationName, projects, permissions, activeProjectId }: Props) {
   const canView = permissions.has('finance-view') || permissions.has('finance-manage')
   const canManage = permissions.has('finance-manage')
   const canSubmit = permissions.has('payments-submit')
@@ -67,7 +67,12 @@ export function FinancePage({ organizationId, organizationName, projects, permis
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [selectedPaymentRequestId, setSelectedPaymentRequestId] = useState('')
-  const [selectedProjectId, setSelectedProjectId] = useState(projects[0]?.id ?? '')
+  const [selectedProjectId, setSelectedProjectId] = useState(activeProjectId ?? projects[0]?.id ?? '')
+  const [expenseCategoryId, setExpenseCategoryId] = useState('')
+  const [showInlineCategory, setShowInlineCategory] = useState(false)
+  const [inlineCategoryName, setInlineCategoryName] = useState('')
+  const [inlineCategoryCode, setInlineCategoryCode] = useState('')
+  const [inlineCategorySaving, setInlineCategorySaving] = useState(false)
   const [selectedDetail, setSelectedDetail] = useState<
     | { kind: 'budget'; record: Budget }
     | { kind: 'expense'; record: Expense }
@@ -77,6 +82,12 @@ export function FinancePage({ organizationId, organizationName, projects, permis
   const fieldValue = (name: string, fallback = '') => editing?.tab === tab
     ? editing.values[name] ?? fallback
     : fallback
+
+  useEffect(() => {
+    if (activeProjectId && projects.some((project) => project.id === activeProjectId)) {
+      setSelectedProjectId(activeProjectId)
+    }
+  }, [activeProjectId, projects])
 
   const reload = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -173,6 +184,37 @@ export function FinancePage({ organizationId, organizationName, projects, permis
     }
   }
 
+  async function createInlineCategory() {
+    if (!canManage) return
+    setInlineCategorySaving(true)
+    setError('')
+    try {
+      const created = await apiRequest<BudgetCategory>('/api/finance/budget-categories/', {
+        method: 'POST',
+        body: JSON.stringify({
+          organization: organizationId,
+          name: inlineCategoryName.trim(),
+          code: inlineCategoryCode.trim(),
+          description: '',
+          is_active: true,
+        }),
+      })
+      setCategories((current) => {
+        const exists = current.some((category) => category.id === created.id)
+        return exists ? current : [...current, created]
+      })
+      setExpenseCategoryId(created.id)
+      setInlineCategoryName('')
+      setInlineCategoryCode('')
+      setShowInlineCategory(false)
+      setNotice(`Budget category ${created.name} created and selected.`)
+    } catch (cause) {
+      setError(errMessage(cause))
+    } finally {
+      setInlineCategorySaving(false)
+    }
+  }
+
   async function cancelApproval(id: string) {
     setApprovalBusyId(id); setError(''); setNotice('')
     try {
@@ -235,7 +277,25 @@ export function FinancePage({ organizationId, organizationName, projects, permis
       {tab === 'budgets' && <><label>Project<select name="project" required defaultValue={fieldValue('project', selectedProjectId)}><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label><label>Approved budget (GHS)<input name="original_amount" min="0" required step="0.01" type="number" defaultValue={fieldValue('original_amount')} /></label><label className="api-form-wide">Notes<textarea name="notes" rows={2} defaultValue={fieldValue('notes')} /></label></>}
       {tab === 'allocations' && <><label>Project budget<select name="budget" required defaultValue={fieldValue('budget')}><option value="">Select project budget</option>{budgets.filter((item) => ['draft', 'returned', 'rejected'].includes(item.status)).map((item) => <option key={item.id} value={item.id}>{project(item.project)?.name} · GHS {Number(item.original_amount).toLocaleString('en-GH')}</option>)}</select></label><label>Budget category<select name="category" required defaultValue={fieldValue('category')}><option value="">Select category</option>{categories.filter((item) => item.is_active || item.id === fieldValue('category')).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Allocated amount (GHS)<input name="amount" min="0" required step="0.01" type="number" defaultValue={fieldValue('amount')} /></label><label className="api-form-wide">Description<input name="description" defaultValue={fieldValue('description')} /></label></>}
       {tab === 'revisions' && <><label>Approved budget<select name="budget" required defaultValue=""><option value="">Select budget</option>{budgets.filter((item) => item.status === 'approved').map((item) => <option key={item.id} value={item.id}>{project(item.project)?.name} · GHS {Number(item.current_amount).toLocaleString('en-GH', { minimumFractionDigits: 2 })}</option>)}</select></label><label>Revised amount (GHS)<input name="revised_amount" min="0" required step="0.01" type="number" /></label><label className="api-form-wide">Reason<textarea name="reason" required rows={2} /></label></>}
-      {tab === 'expenses' && <><label>Project<select name="project" required defaultValue={fieldValue('project', selectedProjectId)}><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label><label>Budget category<select name="category" required defaultValue={fieldValue('category')}><option value="">Select category</option>{categories.filter((item) => item.is_active || item.id === fieldValue('category')).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Description<input name="description" required defaultValue={fieldValue('description')} /></label><label>Amount (GHS)<input name="amount" min="0" required step="0.01" type="number" defaultValue={fieldValue('amount')} /></label><label>Incurred on<input name="incurred_on" required type="date" defaultValue={fieldValue('incurred_on', localDate())} /></label><label>Reference<input name="reference" defaultValue={fieldValue('reference')} /></label></>}
+      {tab === 'expenses' && <>
+        <label>Project<select name="project" required defaultValue={fieldValue('project', selectedProjectId)}><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+        <label>Budget category
+          <select name="category" required value={editing ? fieldValue('category', expenseCategoryId) : expenseCategoryId} onChange={(event) => setExpenseCategoryId(event.target.value)}>
+            <option value="">Select category</option>
+            {categories.filter((item) => item.is_active || item.id === fieldValue('category')).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+          {canManage && <button className="text-button" onClick={() => setShowInlineCategory((open) => !open)} type="button">{showInlineCategory ? 'Cancel new category' : '+ Add category'}</button>}
+        </label>
+        {showInlineCategory && canManage && <div className="api-form api-form-wide inline-category-form">
+          <label>Category name<input required value={inlineCategoryName} onChange={(event) => setInlineCategoryName(event.target.value)} /></label>
+          <label>Category code<input required value={inlineCategoryCode} onChange={(event) => setInlineCategoryCode(event.target.value)} placeholder="site-mobilization" /></label>
+          <button className="button-secondary" disabled={inlineCategorySaving || !inlineCategoryName.trim() || !inlineCategoryCode.trim()} onClick={() => void createInlineCategory()} type="button">{inlineCategorySaving ? 'Saving…' : 'Create & select'}</button>
+        </div>}
+        <label>Description<input name="description" required defaultValue={fieldValue('description')} /></label>
+        <label>Amount (GHS)<input name="amount" min="0" required step="0.01" type="number" defaultValue={fieldValue('amount')} /></label>
+        <label>Incurred on<input name="incurred_on" required type="date" defaultValue={fieldValue('incurred_on', localDate())} /></label>
+        <label>Reference<input name="reference" defaultValue={fieldValue('reference')} /></label>
+      </>}
       {tab === 'payments' && paymentEntryMode === 'request' && <><label>Project<select name="project" required defaultValue={fieldValue('project', selectedProjectId)}><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label><label>Budget category<select name="category" required defaultValue={fieldValue('category')}><option value="">Select category</option>{categories.filter((item) => item.is_active || item.id === fieldValue('category')).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label><label>Payee name<input name="payee_name" required defaultValue={fieldValue('payee_name')} /></label><label>Invoice reference<input name="invoice_reference" defaultValue={fieldValue('invoice_reference')} /></label><label>Amount (GHS)<input name="amount" min="0.01" required step="0.01" type="number" defaultValue={fieldValue('amount')} /></label><label>Requested on<input name="requested_on" required type="date" defaultValue={fieldValue('requested_on', localDate())} /></label><label>Due date<input name="due_date" type="date" defaultValue={fieldValue('due_date')} /></label><label>Contract (optional)<select name="contract" defaultValue={fieldValue('contract')}><option value="">No contract</option>{fieldValue('contract') && !contracts.some((item) => item.id === fieldValue('contract')) && <option value={fieldValue('contract')}>Current contract</option>}{contracts.map((item) => <option key={item.id} value={item.id}>{item.contract_number} · GHS {Number(item.value).toLocaleString('en-GH')}</option>)}</select></label><label className="api-form-wide">Description<input name="description" required defaultValue={fieldValue('description')} /></label></>}
       {tab === 'payments' && paymentEntryMode === 'record' && <><label>Approved contractor payment request<select name="payment_request" onChange={(event) => setSelectedPaymentRequestId(event.target.value)} required value={selectedPaymentRequestId}><option value="">Select approved request</option>{paymentRequests.filter((item) => item.status === 'approved' && item.contract).map((item) => <option key={item.id} value={item.id}>{item.payee_name} · GHS {Number(item.amount).toLocaleString('en-GH', { minimumFractionDigits: 2 })}</option>)}</select></label><label>Contract number<input readOnly value={contracts.find((contract) => contract.id === paymentRequests.find((item) => item.id === selectedPaymentRequestId)?.contract)?.contract_number ?? 'Select a payment request'} /></label><label>Approved amount (GHS)<input readOnly value={paymentRequests.find((item) => item.id === selectedPaymentRequestId)?.amount ?? ''} /></label><label>Paid on<input name="paid_on" required type="date" defaultValue={localDate()} /></label><label>Payment reference<input name="payment_reference" required /></label><input name="payment_request" type="hidden" value={selectedPaymentRequestId} /></>}
       {tab === 'approvals' && <><label>Definition name<input name="name" required defaultValue={fieldValue('name')} /></label><label>Record type<select name="record_type" defaultValue={fieldValue('record_type', 'payment_request')}><option value="budget">Project budget</option><option value="budget_revision">Budget revision</option><option value="expense">Expense</option><option value="payment_request">Payment request</option></select></label><label>Minimum amount<input name="minimum_amount" min="0" required step="0.01" type="number" defaultValue={fieldValue('minimum_amount', '0')} /></label><label>Maximum amount (optional)<input name="maximum_amount" min="0" step="0.01" type="number" defaultValue={fieldValue('maximum_amount')} /></label><label>Approver permission<select name="approver_permission" defaultValue={fieldValue('approver_permission', 'payments-approve')}><option value="payments-approve">Payments approve</option><option value="budgets-approve">Budgets approve</option><option value="approvals-review">Approvals review</option></select></label><label>Approval level<input name="approval_level" min="1" required type="number" defaultValue={fieldValue('approval_level', '1')} /></label><label>Status<select name="is_active" defaultValue={fieldValue('is_active', 'true')}><option value="true">Active</option><option value="false">Inactive</option></select></label></>}

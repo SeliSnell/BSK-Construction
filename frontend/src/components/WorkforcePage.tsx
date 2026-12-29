@@ -8,7 +8,7 @@ type ReportContext = { project: string; site: string | null; report: string; rep
 type Worker = { id: string; organization: string; employee_id: string; first_name?: string; last_name?: string; full_name: string; job_title: string; employment_type: string; status: string; phone?: string; email?: string; is_active: boolean }
 type Deployment = { id: string; project: string; site: string | null; report: string | null; worker: string | null; assignee_display: string; role_title: string; shift: string; deployment_date: string; notes?: string }
 type Attendance = { id: string; deployment: string; report: string | null; assignee_display: string; attendance_date: string; status: string; check_in: string | null; check_out: string | null; hours_worked: string; notes?: string }
-type Props = { organizationId: string; organizationName: string; projects: Project[]; canManage: boolean }
+type Props = { organizationId: string; organizationName: string; projects: Project[]; canManage: boolean; activeProjectId?: string }
 
 function errorMessage(error: unknown) {
   if (!(error instanceof ApiError)) return 'The workforce service could not be reached.'
@@ -38,7 +38,7 @@ function elapsedHours(checkIn: string, checkOut: string) {
   return minutes > 0 ? (minutes / 60).toFixed(2).replace(/\.?0+$/, '') : ''
 }
 
-export function WorkforcePage({ organizationId, organizationName, projects, canManage }: Props) {
+export function WorkforcePage({ organizationId, organizationName, projects, canManage, activeProjectId }: Props) {
   const [workers, setWorkers] = useState<Worker[]>([])
   const [deployments, setDeployments] = useState<Deployment[]>([])
   const [attendance, setAttendance] = useState<Attendance[]>([])
@@ -194,7 +194,7 @@ export function WorkforcePage({ organizationId, organizationName, projects, canM
           <label>Status<select name="status" defaultValue={editingWorker?.status ?? 'active'}><option value="active">Active</option><option value="inactive">Inactive</option><option value="suspended">Suspended</option></select></label>
         </>}
         {tab === 'deployments' && <>
-          <label>Project<select name="project" required disabled={Boolean(editingDeployment)} defaultValue={editingDeployment?.project ?? reportContext?.project ?? ''}><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
+          <label>Project<select name="project" required disabled={Boolean(editingDeployment)} defaultValue={editingDeployment?.project ?? reportContext?.project ?? activeProjectId ?? ''}><option value="">Select project</option>{projects.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</select></label>
           {(editingDeployment || reportContext) && <><input name="report" type="hidden" value={editingDeployment?.report ?? reportContext?.report ?? ''} /><input name="site" type="hidden" value={editingDeployment?.site ?? reportContext?.site ?? ''} /></>}
           <label>Worker<select name="worker" required disabled={Boolean(editingDeployment)} defaultValue={editingDeployment?.worker ?? ''}><option value="">Select worker</option>{workers.filter((worker) => worker.is_active).map((worker) => <option key={worker.id} value={worker.id}>{worker.full_name}{worker.employee_id ? ` · ${worker.employee_id}` : ''}</option>)}</select></label>
           <label>Role / trade<select name="role_title" defaultValue={editingDeployment?.role_title || 'General Labourer'}><option value="General Labourer">General Labourer</option><option value="Mason">Mason</option><option value="Carpenter">Carpenter</option><option value="Steel Worker">Steel Worker</option><option value="Equipment Operator">Equipment Operator</option><option value="Supervisor">Supervisor</option></select></label>

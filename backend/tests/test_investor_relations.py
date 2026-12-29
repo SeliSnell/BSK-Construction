@@ -288,6 +288,21 @@ class InvestorRelationshipTests(TestCase):
         self.assertEqual(grant.revoked_by, self.admin)
         self.assertIsNotNone(grant.revoked_at)
 
+        reactivate_response = self.client.patch(
+            f"/api/investor-relations/grants/{grant_id}/",
+            {
+                "status": "active",
+                "effective_from": "2027-01-01",
+                "effective_until": None,
+            },
+            format="json",
+        )
+        self.assertEqual(reactivate_response.status_code, 200)
+        grant.refresh_from_db()
+        self.assertEqual(grant.status, InvestorRelationshipGrant.Status.ACTIVE)
+        self.assertIsNone(grant.revoked_by)
+        self.assertIsNone(grant.revoked_at)
+
     def test_grant_cannot_be_deleted_through_api(self):
         relationship = self.make_relationship(created_by=self.admin)
         grant = InvestorRelationshipGrant.objects.create(
