@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiList, apiRequest, logout, unwrapList, type CurrentUser } from './api'
+import bskLogo from './assets/BSK-Logo.png'
 import { LoginPage } from './components/LoginPage'
 import { Icon, type IconName } from './components/Icon'
 import { ProjectsWorkspacePage } from './components/ProjectsWorkspacePage'
@@ -17,6 +18,7 @@ import { ReportsPage } from './components/ReportsPage'
 import { ApprovalsPage } from './components/ApprovalsPage'
 import { InvestorWorkspace } from './components/InvestorWorkspace'
 import { InvestorAnnouncementsPage } from './components/InvestorAnnouncementsPage'
+import { ThemeToggle } from './components/ThemeToggle'
 
 type NavigationItem = { id: string; label: string; icon: IconName; permissions: string[] }
 type NavigationGroup = { label: string; items: NavigationItem[] }
@@ -224,7 +226,7 @@ function App() {
     if (investorModeLoading) {
       return (
         <main className="investor-loading">
-          <div className="brand-mark login-mark" aria-hidden="true"><span /><span /><span /></div>
+          <img alt="BSK City" className="brand-mark login-mark" src={bskLogo} />
           <p>Preparing your investor workspace…</p>
         </main>
       )
@@ -234,8 +236,9 @@ function App() {
     }
     return (
       <main className="login-screen">
+        <ThemeToggle className="login-theme-toggle" />
         <section className="login-card">
-          <div className="brand-mark login-mark" aria-hidden="true"><span /><span /><span /></div>
+          <img alt="BSK City" className="brand-mark login-mark" src={bskLogo} />
           <span className="eyebrow">BSK CITY · INVESTOR ACCESS</span>
           <h1>No active access yet</h1>
           <p>
@@ -292,7 +295,7 @@ function App() {
     <div className={`app-shell${isSidebarOpen ? ' sidebar-open' : ''}`}>
       <button aria-label="Close navigation" aria-hidden={!isSidebarOpen} className="sidebar-scrim" disabled={!isSidebarOpen} onClick={() => setIsSidebarOpen(false)} tabIndex={isSidebarOpen ? 0 : -1} type="button" />
       <aside className="sidebar">
-        <div className="brand"><div aria-hidden="true" className="brand-mark"><span /><span /><span /></div><div><strong>BSK CITY</strong><span>CONSTRUCTION OPERATIONS</span></div></div>
+        <div className="brand"><img alt="BSK City" className="brand-mark" src={bskLogo} /><div><strong>BSK CITY</strong><span>CONSTRUCTION OPERATIONS</span></div></div>
         <label className="workspace-switcher"><span className="workspace-avatar">B</span><span className="workspace-copy"><span>ORGANIZATION</span><strong>{organizationName}</strong></span>
           {organizations.length > 1 && <select aria-label="Active organization" onChange={(event) => changeOrganization(event.target.value)} value={activeOrganizationId}>{organizations.map((organization) => <option key={organization.id} value={organization.id}>{organization.name}</option>)}</select>}
         </label>
@@ -308,7 +311,7 @@ function App() {
           <div className="breadcrumbs"><span>{organizationName}</span><Icon name="chevron-right" size={14} /><strong>{page}</strong></div>
           <div className="global-search"><Icon name="search" size={17} /><input aria-label="Search projects" className="search-input" onChange={(event) => setSearchTerm(event.target.value)} placeholder="Search projects" type="search" value={searchTerm} /></div>
           {scopedProjects.length > 0 && <label className="active-project-switcher"><span>Active project</span><select aria-label="Active project" value={activeProjectId} onChange={(event) => changeActiveProject(event.target.value)}>{scopedProjects.map((project) => <option key={project.id} value={project.id}>{project.code} · {project.name}</option>)}</select></label>}
-          <div className="topbar-right"><span className="connected-pill"><span /> LIVE WORKSPACE</span><div className="topbar-divider" /><span className="today-date">{user.username}</span></div>
+          <div className="topbar-right"><span className="connected-pill"><span /> LIVE WORKSPACE</span><div className="topbar-divider" /><span className="today-date">{user.username}</span><ThemeToggle /></div>
         </header>
         <main className="page-content">
           {organizationName === 'BSK City Demo Workspace' && <div className="demo-banner" role="note">

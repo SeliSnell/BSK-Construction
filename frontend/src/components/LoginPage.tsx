@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError, apiRequest, login } from '../api'
+import bskLogoFull from '../assets/BSK-Logo-full.png'
+import bskLogoFullWhite from '../assets/BSK-Logo-full-white.png'
 import { markCodeManual, suggestUsername } from '../formHelpers'
+import { ThemeToggle } from './ThemeToggle'
 
 type LoginPageProps = { onAuthenticated: () => void }
 type SignupOptions = { enabled: boolean; organizations: { id: string; code: string; name: string }[]; projects: { id: string; organization_id: string; code: string; name: string }[]; roles: { code: string; name: string; description: string }[] }
@@ -59,9 +62,12 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
 
   return (
     <main className="login-screen">
+      <ThemeToggle className="login-theme-toggle" />
       {signupMode ? <form className="login-card signup-card" onSubmit={register}>
-        <div className="brand-mark login-mark" aria-hidden="true"><span /><span /><span /></div>
-        <span className="eyebrow">BSK CITY</span>
+        <div className="login-logo-wrap">
+          <img alt="BSK City" className="login-logo-full login-logo-dark" src={bskLogoFullWhite} />
+          <img alt="BSK City" className="login-logo-full login-logo-light" src={bskLogoFull} />
+        </div>
         <h1>Create your account</h1>
         <p>Choose your organization and work role. Administrator access is provisioned separately.</p>
         <label className="login-field">First name<input autoComplete="given-name" name="first_name" onChange={(e) => {
@@ -94,8 +100,10 @@ export function LoginPage({ onAuthenticated }: LoginPageProps) {
         {(!signupOptions?.organizations.length || !signupOptions.roles.length) && <span className="login-footnote">Registration needs an active organization and roles to be set up by an administrator.</span>}
         <button className="login-switch" onClick={() => { setSignupMode(false); setError('') }} type="button">Already have an account? Sign in</button>
       </form> : <form className="login-card" onSubmit={submit}>
-        <div className="brand-mark login-mark" aria-hidden="true"><span /><span /><span /></div>
-        <span className="eyebrow">BSK CITY</span>
+        <div className="login-logo-wrap">
+          <img alt="BSK City" className="login-logo-full login-logo-dark" src={bskLogoFullWhite} />
+          <img alt="BSK City" className="login-logo-full login-logo-light" src={bskLogoFull} />
+        </div>
         <h1>Sign in to your workspace</h1>
         <p>Use your BSK City account to access projects and operational records.</p>
         <label className="login-field">Username<input autoComplete="username" onChange={(event) => setUsername(event.target.value)} required value={username} /></label>

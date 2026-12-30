@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { apiDownload, apiList, apiRequest, unwrapList, type CurrentUser } from '../api'
+import bskLogo from '../assets/BSK-Logo.png'
 import { Icon } from './Icon'
 import { DetailModal, type DetailField } from './DetailModal'
+import { ThemeToggle } from './ThemeToggle'
 
 type Relationship = {
   id: string
@@ -306,7 +308,7 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
   if (loading) {
     return (
       <main className="investor-loading">
-        <div className="brand-mark login-mark" aria-hidden="true"><span /><span /><span /></div>
+        <img alt="BSK City" className="brand-mark login-mark" src={bskLogo} />
         <p>Preparing your investor workspace…</p>
       </main>
     )
@@ -319,7 +321,7 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
     <div className="investor-shell">
       <aside className="investor-sidebar">
         <div className="brand investor-brand">
-          <div aria-hidden="true" className="brand-mark"><span /><span /><span /></div>
+          <img alt="BSK City" className="brand-mark" src={bskLogo} />
           <div><strong>BSK CITY</strong><span>INVESTOR RELATIONS</span></div>
         </div>
         <nav className="investor-navigation" aria-label="Investor workspace">
@@ -363,7 +365,10 @@ export function InvestorWorkspace({ user, onSignOut }: { user: CurrentUser; onSi
       <main className="investor-main">
         <header className="investor-topbar">
           <div><span>BSK City</span><Icon name="chevron-right" size={13} /><strong>Investor portfolio</strong></div>
-          <span className="investor-secure"><span /> Authorized view</span>
+          <div className="investor-topbar-actions">
+            <span className="investor-secure"><span /> Authorized view</span>
+            <ThemeToggle />
+          </div>
         </header>
 
         <div className="investor-content" id="investor-portfolio">
