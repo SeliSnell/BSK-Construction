@@ -5,8 +5,8 @@ from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from apps.organizations.models import Organization
-from apps.projects.models import Project, Site
 from apps.procurement.models import MaterialRequest
+from apps.projects.models import Project, Site
 from apps.site_operations.models import (
     AttendanceRecord,
     EquipmentCustody,
@@ -33,8 +33,8 @@ class EvolutionDemoSeedTests(TestCase):
     def test_seed_demo_provides_site_linked_and_legacy_field_records_idempotently(self):
         self.run_seed()
 
-        organization = Organization.objects.get(code="bsk-city-demo")
-        project = Project.objects.get(code="DEMO-RD-001", organization=organization)
+        organization = Organization.objects.get(code="bsk-city")
+        project = Project.objects.get(code="RD-001", organization=organization)
         north_site = Site.objects.get(project=project, code="north-yard")
         south_site = Site.objects.get(project=project, code="south-yard")
         self.assertEqual(Site.objects.filter(code="north-yard").count(), 4)
@@ -56,7 +56,7 @@ class EvolutionDemoSeedTests(TestCase):
         self.assertTrue(SiteReport.objects.filter(
             project__organization=organization,
             site__isnull=True,
-            work_summary__contains="Synthetic legacy report",
+            work_summary__contains="Initial perimeter survey",
         ).exists())
 
         self.assertTrue(north_report.activities.exists())
@@ -84,12 +84,12 @@ class EvolutionDemoSeedTests(TestCase):
         self.assertTrue(MaterialRequest.objects.filter(
             project=project,
             site=north_site,
-            purpose="Synthetic road materials request awaiting procurement review.",
+            purpose="Foundation preparation materials for road corridor — first section",
         ).exists())
         self.assertTrue(EquipmentCustody.objects.filter(
             project=project,
             site=north_site,
-            equipment_identifier="DEMO-GEN-001",
+            equipment_identifier="BSK-GEN-001",
             returned_at__isnull=True,
         ).exists())
 
@@ -119,4 +119,3 @@ class EvolutionDemoSeedTests(TestCase):
         )
         allocation.refresh_from_db()
         self.assertEqual(allocation.remaining_quantity, remaining_quantity)
-

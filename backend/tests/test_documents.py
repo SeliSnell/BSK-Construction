@@ -436,22 +436,22 @@ class DocumentAPITests(TestCase):
         call_command("seed_demo", verbosity=0)
 
         demo_document = Document.objects.get(
-            project__code="DEMO-RD-001",
-            title="Demo site progress photograph",
+            project__code="RD-001",
+            title="North Yard — Day 1 Site Progress Photograph",
         )
         self.assertEqual(demo_document.latest_version, 1)
         self.assertEqual(demo_document.versions.count(), 1)
         version = demo_document.versions.get()
-        self.assertEqual(version.file_name, "demo-site-progress.png")
+        self.assertEqual(version.file_name, "north-yard-progress.png")
         self.assertTrue(default_storage.exists(version.storage_name))
         attachment = SiteReportAttachment.objects.get(
-            report__project__code="DEMO-UTL-001",
-            file_name="demo-site-evidence.png",
+            report__project__code="RD-001",
+            file_name="north-yard-day1-cleared.png",
         )
         self.assertEqual(
             SiteReportAttachment.objects.filter(
-                report__project__code="DEMO-UTL-001",
-                file_name="demo-site-evidence.png",
+                report__project__code="RD-001",
+                file_name="north-yard-day1-cleared.png",
             ).count(),
             1,
         )

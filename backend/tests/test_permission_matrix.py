@@ -53,12 +53,12 @@ SEEDED_ROLE_PERMISSIONS = {
 }
 
 SEEDED_USERS = {
-    "executive-management": "demo.executive",
-    "project-manager": "demo.manager",
-    "site-engineer-supervisor": "demo.engineer",
-    "procurement-officer": "demo.procurement",
-    "finance-officer": "demo.finance",
-    "contractor-subcontractor": "demo.contractor",
+    "executive-management": "kofi.mensah",
+    "project-manager": "ama.boateng",
+    "site-engineer-supervisor": "kweku.asante",
+    "procurement-officer": "efua.quaye",
+    "finance-officer": "yaw.darko",
+    "contractor-subcontractor": "kofi.acheampong",
 }
 
 
@@ -66,7 +66,7 @@ class SeededRolePermissionMatrixTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         call_command("seed_demo", stdout=StringIO())
-        cls.organization = Organization.objects.get(code="bsk-city-demo")
+        cls.organization = Organization.objects.get(code="bsk-city")
         cls.users = {
             username: get_user_model().objects.get(username=username)
             for username in SEEDED_USERS.values()
@@ -79,7 +79,7 @@ class SeededRolePermissionMatrixTests(TestCase):
             )
             for role_code, username in SEEDED_USERS.items()
         }
-        cls.road_project = Project.objects.get(code="DEMO-RD-001")
+        cls.road_project = Project.objects.get(code="RD-001")
 
     def setUp(self):
         self.client = APIClient()
@@ -148,7 +148,7 @@ class SeededRolePermissionMatrixTests(TestCase):
                     self.assertEqual(response.status_code, expected_status, response.data)
 
     def test_contractor_lists_only_assigned_project_and_unauthorized_writes_are_denied(self):
-        contractor = self.users["demo.contractor"]
+        contractor = self.users["kofi.acheampong"]
         self.client.force_authenticate(contractor)
 
         response = self.client.get(
@@ -163,10 +163,10 @@ class SeededRolePermissionMatrixTests(TestCase):
         self.assertEqual(visible_ids, {str(self.road_project.pk)})
 
         project_codes = (
-            ("demo.engineer", "/api/finance/expenses/"),
-            ("demo.finance", "/api/procurement/material-requests/"),
-            ("demo.procurement", "/api/finance/expenses/"),
-            ("demo.contractor", "/api/inventory/stock-locations/"),
+            ("kweku.asante", "/api/finance/expenses/"),
+            ("yaw.darko", "/api/procurement/material-requests/"),
+            ("efua.quaye", "/api/finance/expenses/"),
+            ("kofi.acheampong", "/api/inventory/stock-locations/"),
         )
         for username, path in project_codes:
             self.client.force_authenticate(self.users[username])
