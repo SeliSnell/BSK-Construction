@@ -8,7 +8,7 @@ also make it so that is will be like a task checklist we check off after we veri
 
 
 
-sudo docker exec -it backend-ydxrlf11fextpkwvjepzgxfn-20261231T022551 python manage.py makemigrations
+sudo docker exec -it backend-ydxrlf11fextpkwvjepzgxfn-20261231T031215 python manage.py makemigrations
 
 
 ----

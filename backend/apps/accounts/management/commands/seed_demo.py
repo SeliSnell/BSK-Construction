@@ -75,7 +75,7 @@ from apps.workforce.models import Worker
 from config.file_storage import store_uploaded_file
 
 
-DEMO_PASSWORD = "BSK-Live-Test-2026"
+DEMO_PASSWORD = "Ocho252Ocho"
 
 
 def synthetic_demo_png():
