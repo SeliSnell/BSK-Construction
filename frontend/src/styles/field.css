@@ -1,0 +1,123 @@
+/* Phase 4: Mobile-First Field Operations & Guided Flows */
+
+.bsk-guided-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 18px;
+  border-radius: var(--radius-md);
+  background: var(--panel-bg);
+  border: 1px solid var(--line-soft);
+  box-shadow: var(--shadow-card);
+}
+.bsk-guided-steps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line-soft);
+}
+.bsk-guided-step-pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.bsk-guided-step-pill {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface-inset);
+  color: var(--text-muted);
+}
+.bsk-guided-step-pill.is-active {
+  background: var(--bsk-navy);
+  color: #ffffff;
+}
+.bsk-guided-step-pill.is-done {
+  background: var(--bsk-success-soft);
+  color: var(--bsk-success);
+}
+.bsk-guided-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-soft);
+}
+.bsk-guided-actions button {
+  min-height: var(--touch-min);
+}
+
+.bsk-chip-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.bsk-choice-chip {
+  min-height: var(--touch-min);
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel-bg-raised);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.bsk-choice-chip.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+}
+
+.bsk-field-launcher {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--panel-bg);
+  border: 1px solid var(--line-soft);
+  box-shadow: var(--shadow-card);
+  margin-bottom: 14px;
+}
+.bsk-field-launcher-btn {
+  min-height: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--panel-bg-raised);
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.bsk-field-launcher-btn:hover { border-color: var(--accent); }
+.bsk-field-launcher-btn.is-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.bsk-evidence-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+}
+.bsk-evidence-card {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line-soft);
+  background: var(--panel-bg-raised);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.bsk-evidence-card strong { font-size: 13px; word-break: break-word; }
+.bsk-evidence-card span { font-size: 12px; color: var(--text-muted); }

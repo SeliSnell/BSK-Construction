@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { apiList, apiRequest, ApiError, unwrapList } from '../api'
 import { ApprovalQueue, type ApprovalAction, type ApprovalRequest } from './FinancePage'
 import { EmptyState } from './Feedback'
+import { ApprovalCard } from './ui/ApprovalCard'
 
 type Project = { id: string; code: string; name: string }
 type MaterialRequest = { id: string; project: string; purpose: string; priority: string; need_by: string | null; status: string; submitted_at: string | null; reviewer_comment: string; items: { id: string; material_name: string; quantity: string; unit_of_measure: string }[] }
@@ -125,7 +126,38 @@ export function ApprovalsPage({ organizationId, projects, permissions, activePro
     <div className="module-tabs" role="tablist" aria-label="Approval queues">{availableTabs.map(([id, title]) => <button aria-selected={tab === id} className={tab === id ? 'active' : ''} key={id} onClick={() => setTab(id)} role="tab" type="button">{title}<span className="tab-count">{visibleCounts[id]}</span></button>)}</div>
     <section className="panel projects-directory">
       <div className="panel-heading"><div><span className="eyebrow">{tab === 'finance' ? 'FINANCIAL WORKFLOW' : tab === 'materials' ? 'SITE MATERIALS' : 'PROCUREMENT WORKFLOW'}</span><h2>{tab === 'finance' ? 'Finance approval requests' : tab === 'materials' ? 'Material requests awaiting review' : 'Purchase requests awaiting review'}</h2></div><span className="record-count">{visibleCounts[tab]} requests</span></div>
-      {loading ? <p className="api-loading">Loading approval requests…</p> : tab === 'finance' ? <ApprovalQueue requests={financeRequestsVisible} busyId={busyId} onDecision={decideFinance} onCancel={cancelFinance} /> : tab === 'materials' ? materialRequestsVisible.length ? <div className="approval-review-list">{materialRequestsVisible.map((request) => <article className="governance-record" key={request.id}><div className="governance-record-heading"><div><span className="eyebrow">{projectName(request.project)} · {request.priority} priority · Submitted {request.submitted_at ? new Date(request.submitted_at).toLocaleDateString('en-GB') : 'date unavailable'}</span><h3>{request.purpose || 'Material request'}</h3></div><span className="status-badge submitted">submitted</span></div><p>{request.items.map((item) => `${item.material_name} × ${item.quantity} ${item.unit_of_measure}`).join(' · ') || 'No line items'}</p><label className="approval-review-note">Review comment<input onChange={(event) => setNotes((current) => ({ ...current, [`material:${request.id}`]: event.target.value }))} placeholder="Optional comment; required for a useful return" value={notes[`material:${request.id}`] ?? ''} /></label><div className="governance-record-actions"><button className="button-primary" disabled={busyId === `material:${request.id}`} onClick={() => void reviewProcurement('material', request.id, 'approved')} type="button">Approve request</button><button className="button-secondary" disabled={busyId === `material:${request.id}`} onClick={() => void reviewProcurement('material', request.id, 'returned')} type="button">Return request</button></div></article>)}</div> : <EmptyState description="Submitted field material requests will appear here when they are ready for review." icon="approvals" title="No material requests to review" /> : purchaseRequestsVisible.length ? <div className="approval-review-list">{purchaseRequestsVisible.map((request) => { const source = sourceRequests.get(request.material_request); return <article className="governance-record" key={request.id}><div className="governance-record-heading"><div><span className="eyebrow">{source ? projectName(source.project) : 'Project request'} · Submitted {request.submitted_at ? new Date(request.submitted_at).toLocaleDateString('en-GB') : 'date unavailable'}</span><h3>{source?.purpose || `Purchase request ${request.id.slice(0, 8)}`}</h3></div><span className="status-badge submitted">submitted</span></div><p>{request.items.map((item) => `${item.material_name} × ${item.quantity} ${item.unit_of_measure} · GHS ${Number(item.estimated_unit_cost).toLocaleString('en-GH', { minimumFractionDigits: 2 })}`).join(' · ') || request.notes || 'No line items'}</p><label className="approval-review-note">Review comment<input onChange={(event) => setNotes((current) => ({ ...current, [`purchase:${request.id}`]: event.target.value }))} placeholder="Optional comment; required for a useful return" value={notes[`purchase:${request.id}`] ?? ''} /></label><div className="governance-record-actions"><button className="button-primary" disabled={busyId === `purchase:${request.id}`} onClick={() => void reviewProcurement('purchase', request.id, 'approved')} type="button">Approve request</button><button className="button-secondary" disabled={busyId === `purchase:${request.id}`} onClick={() => void reviewProcurement('purchase', request.id, 'returned')} type="button">Return request</button></div></article>})}</div> : <EmptyState description="Submitted purchase requests will appear here when they need procurement approval." icon="approvals" title="No purchase requests to review" />}
+      {loading ? <p className="api-loading">Loading approval requests…</p> : tab === 'finance' ? <ApprovalQueue requests={financeRequestsVisible} busyId={busyId} onDecision={decideFinance} onCancel={cancelFinance} /> : tab === 'materials' ? materialRequestsVisible.length ? <div className="approval-review-list">{materialRequestsVisible.map((request) => (
+        <ApprovalCard
+          busy={busyId === `material:${request.id}`}
+          commentValue={notes[`material:${request.id}`] ?? ''}
+          eyebrow={`${projectName(request.project)} · ${request.priority} priority · Submitted ${request.submitted_at ? new Date(request.submitted_at).toLocaleDateString('en-GB') : 'date unavailable'}`}
+          key={request.id}
+          onApprove={() => { void reviewProcurement('material', request.id, 'approved') }}
+          onCommentChange={(value) => setNotes((current) => ({ ...current, [`material:${request.id}`]: value }))}
+          onReturn={() => { void reviewProcurement('material', request.id, 'returned') }}
+          statusLabel="submitted"
+          statusTone="info"
+          summary={request.items.map((item) => `${item.material_name} × ${item.quantity} ${item.unit_of_measure}`).join(' · ') || 'No line items'}
+          title={request.purpose || 'Material request'}
+        />
+      ))}</div> : <EmptyState description="Submitted field material requests will appear here when they are ready for review." icon="approvals" title="No material requests to review" /> : purchaseRequestsVisible.length ? <div className="approval-review-list">{purchaseRequestsVisible.map((request) => {
+        const source = sourceRequests.get(request.material_request)
+        return (
+          <ApprovalCard
+            busy={busyId === `purchase:${request.id}`}
+            commentValue={notes[`purchase:${request.id}`] ?? ''}
+            eyebrow={`${source ? projectName(source.project) : 'Project request'} · Submitted ${request.submitted_at ? new Date(request.submitted_at).toLocaleDateString('en-GB') : 'date unavailable'}`}
+            key={request.id}
+            onApprove={() => { void reviewProcurement('purchase', request.id, 'approved') }}
+            onCommentChange={(value) => setNotes((current) => ({ ...current, [`purchase:${request.id}`]: value }))}
+            onReturn={() => { void reviewProcurement('purchase', request.id, 'returned') }}
+            statusLabel="submitted"
+            statusTone="info"
+            summary={request.items.map((item) => `${item.material_name} × ${item.quantity} ${item.unit_of_measure} · GHS ${Number(item.estimated_unit_cost).toLocaleString('en-GH', { minimumFractionDigits: 2 })}`).join(' · ') || request.notes || 'No line items'}
+            title={source?.purpose || `Purchase request ${request.id.slice(0, 8)}`}
+          />
+        )
+      })}</div> : <EmptyState description="Submitted purchase requests will appear here when they need procurement approval." icon="approvals" title="No purchase requests to review" />}
     </section>
   </div>
 }

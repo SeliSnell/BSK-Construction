@@ -1,0 +1,148 @@
+/* Phase 3: Personal Workspaces (Role-Based Home, My Work, Activity) */
+
+.bsk-home-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 22px;
+  border-radius: var(--radius-md);
+  background: var(--panel-bg);
+  border: 1px solid var(--line-soft);
+  box-shadow: var(--shadow-card);
+}
+.bsk-home-hero-copy h1 {
+  margin: 4px 0 6px;
+  font-size: clamp(20px, 2.5vw, 26px);
+  font-weight: 750;
+  color: var(--text-primary);
+}
+.bsk-home-hero-copy p {
+  margin: 0;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+.bsk-home-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bsk-navy);
+}
+:root:not([data-theme='light']) .bsk-home-eyebrow { color: var(--accent); }
+
+.bsk-home-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+.bsk-kpi-tile {
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--panel-bg);
+  border: 1px solid var(--line-soft);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.bsk-kpi-tile span { font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.bsk-kpi-tile strong { font-size: 22px; font-weight: 750; color: var(--text-primary); }
+.bsk-kpi-tile small { font-size: 12px; color: var(--text-secondary); }
+
+.bsk-home-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 16px;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .bsk-home-grid { grid-template-columns: 1fr; }
+}
+
+.bsk-section-card {
+  padding: 18px;
+  border-radius: var(--radius-md);
+  background: var(--panel-bg);
+  border: 1px solid var(--line-soft);
+  box-shadow: var(--shadow-card);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.bsk-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bsk-section-head h2 { margin: 0; font-size: 16px; font-weight: 700; color: var(--text-primary); }
+
+.bsk-action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+/* WorkItemCard */
+.bsk-work-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-soft);
+  background: var(--panel-bg-raised);
+}
+.bsk-work-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+.bsk-work-card-title { margin: 0; font-size: 14.5px; font-weight: 650; color: var(--text-primary); }
+.bsk-work-card-sub { margin: 3px 0 0; font-size: 13px; color: var(--text-secondary); }
+.bsk-work-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* TimelineItem */
+.bsk-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bsk-timeline-item {
+  display: flex;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line-soft);
+  background: var(--panel-bg);
+}
+.bsk-timeline-dot {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--bsk-navy-soft);
+  color: var(--bsk-navy);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.bsk-timeline-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.bsk-timeline-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.bsk-timeline-head strong { font-size: 14px; color: var(--text-primary); }
+.bsk-timeline-body p { margin: 0; font-size: 13px; color: var(--text-secondary); }
+.bsk-timeline-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--text-muted); }

@@ -1,0 +1,73 @@
+/* BSK Construction Platform — Design Tokens (Light-First Field & Command Centre) */
+
+:root {
+  /* Brand & Engineering Palette */
+  --bsk-navy: #0f2942;
+  --bsk-navy-strong: #0a1d30;
+  --bsk-navy-soft: rgb(15 41 66 / 8%);
+  --bsk-amber: #d97706;
+  --bsk-amber-strong: #b45309;
+  --bsk-amber-soft: rgb(217 119 6 / 12%);
+
+  /* Semantic Status */
+  --bsk-success: #15803d;
+  --bsk-success-soft: rgb(21 128 61 / 12%);
+  --bsk-warning: #b45309;
+  --bsk-warning-soft: rgb(217 119 6 / 14%);
+  --bsk-danger: #b91c1c;
+  --bsk-danger-soft: rgb(185 28 28 / 11%);
+  --bsk-info: #1d4ed8;
+  --bsk-info-soft: rgb(29 78 216 / 11%);
+
+  /* Layout & Ergonomics */
+  --touch-min: 44px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-pill: 999px;
+  --shadow-card: 0 1px 2px rgb(15 23 42 / 5%), 0 1px 3px rgb(15 23 42 / 4%);
+  --shadow-elevated: 0 12px 32px rgb(15 23 42 / 14%);
+  --mobile-nav-height: 68px;
+}
+
+:root[data-theme='light'] {
+  --app-bg: #f3f5f8;
+  --sidebar-bg: #0f2942;
+  --sidebar-text: #e2e8f0;
+  --sidebar-text-muted: #94a3b8;
+  --sidebar-border: rgb(255 255 255 / 10%);
+  --sidebar-hover: rgb(255 255 255 / 9%);
+  --sidebar-active: rgb(217 119 6 / 20%);
+  --panel-bg: #ffffff;
+  --panel-bg-raised: #f8fafc;
+  --line: #cbd5e1;
+  --line-soft: #e2e8f0;
+  --text-primary: #0f172a;
+  --text-secondary: #334155;
+  --text-muted: #64748b;
+  --accent: #d97706;
+  --accent-soft: rgb(217 119 6 / 12%);
+  --topbar-bg: rgb(255 255 255 / 94%);
+}
+
+:root:not([data-theme='light']) {
+  --sidebar-text: #eef2f4;
+  --sidebar-text-muted: #8b99a6;
+  --sidebar-border: #222c35;
+  --sidebar-hover: rgb(255 255 255 / 6%);
+  --sidebar-active: rgb(232 169 75 / 15%);
+  --bsk-navy: #1d4ed8;
+  --bsk-navy-soft: rgb(112 174 232 / 14%);
+  --bsk-amber: #e8a94b;
+  --bsk-amber-soft: rgb(232 169 75 / 14%);
+  --bsk-success: #63c49b;
+  --bsk-success-soft: rgb(99 196 155 / 14%);
+  --bsk-warning: #e8a94b;
+  --bsk-warning-soft: rgb(232 169 75 / 14%);
+  --bsk-danger: #e47e73;
+  --bsk-danger-soft: rgb(228 126 115 / 14%);
+  --bsk-info: #70aee8;
+  --bsk-info-soft: rgb(112 174 232 / 14%);
+  --shadow-card: 0 1px 3px rgb(0 0 0 / 28%);
+  --shadow-elevated: 0 16px 36px rgb(0 0 0 / 45%);
+}

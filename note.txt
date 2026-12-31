@@ -8,7 +8,7 @@ also make it so that is will be like a task checklist we check off after we veri
 
 
 
-sudo docker exec -it backend-ydxrlf11fextpkwvjepzgxfn-20261231T031215 python manage.py makemigrations
+sudo docker exec -it backend-ydxrlf11fextpkwvjepzgxfn-20261231T032645 python manage.py makemigrations
 
 
 ----
@@ -16,3 +16,18 @@ sudo docker exec -it backend-ydxrlf11fextpkwvjepzgxfn-20261231T031215 python man
 
 
 take a look at this project and let me know what you think.. no just the .md filrs.. but the .md file will give you context too on what we are working on.. bsk.prompt.md was the inita prompt from a conversation with an Ai agent and implementation-plan and MASTER-TRACKER.md was from the initial implementation and  EVo and evolution md files are the new implementations we have been working on.. let me know you get the context of what we are working on.. no coding yet
+
+
+...............
+
+this project is a construction management platfor for BSK City Construction in Kpeve ghana. the MVP is currently implemented and it was based on the .md files in "prev-Doc" directory. 
+
+we are now making a pivot to the UX/UI, and i have some documents in the root directory that has context on the UX/UI pivot we are about to work on.. Redesign-Convo.md is the conversation i had with an AI agent about the project and Redesign-Brief.md is a brief on the new implementation we want to work on..
+
+take a look and let me know you understand what the context of what we are about to do is.. no coding yet
+
+
+
+--------------------
+
+with your understaning of the context of what we are about to do lets work on Redesign-Architecture.md and Redesign-Implementation-plan.md file with the direction we are going for and also Redesign-Master-Tracker.md is where we will have a tasklist that we can check off as we progress in the implementation.. work on these..

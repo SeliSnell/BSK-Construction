@@ -29,6 +29,11 @@ export type IconName =
   | 'trend'
   | 'sun'
   | 'moon'
+  | 'home'
+  | 'plus'
+  | 'bell'
+  | 'user'
+  | 'activity'
 
 const icons: Record<IconName, ReactNode> = {
   overview: <><rect x="3" y="3" width="8" height="8" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="11" width="7" height="10" rx="1.5" /><rect x="3" y="14" width="8" height="7" rx="1.5" /></>,
@@ -64,6 +69,11 @@ const icons: Record<IconName, ReactNode> = {
     </>
   ),
   moon: <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />,
+  home: <><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1v-9.5Z" /></>,
+  plus: <><path d="M12 5v14M5 12h14" /></>,
+  bell: <><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.73 21a2 2 0 0 1-3.46 0" /></>,
+  user: <><circle cx="12" cy="8" r="4" /><path d="M4 20a8 8 0 0 1 16 0" /></>,
+  activity: <><path d="M3 12h4l3-7 4 14 3-7h4" /></>,
 }
 
 type IconProps = {

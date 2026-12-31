@@ -6,7 +6,7 @@ const THEME_STORAGE_KEY = 'bsk-theme'
 
 export function getInitialTheme(): Theme {
   if (typeof window === 'undefined') {
-    return 'dark'
+    return 'light'
   }
   try {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY)
@@ -16,7 +16,7 @@ export function getInitialTheme(): Theme {
   } catch {
     // Ignore storage access errors in restricted contexts.
   }
-  return 'dark'
+  return 'light'
 }
 
 export function applyTheme(theme: Theme) {

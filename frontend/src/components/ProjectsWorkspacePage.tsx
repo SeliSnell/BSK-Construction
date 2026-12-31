@@ -3,6 +3,7 @@ import { apiDelete, apiList, apiRequest, ApiError, unwrapList } from '../api'
 import { markCodeManual, slugifyCode, suggestCodeFromName, todayLocalIso } from '../formHelpers'
 import { DetailModal } from './DetailModal'
 import { EmptyState } from './Feedback'
+import { TimelineItem } from './ui/TimelineItem'
 
 type Project = {
   id: string; organization: string; development_phase: string; category: string
@@ -731,10 +732,20 @@ function ProjectDetail({ project, canPlan, canManage, canViewIssues, onBack, onE
         if (activityLoading) return <p className="api-loading">Loading activity…</p>
         if (!activity) return <p className="api-loading">No data.</p>
         return activity.length ? (
-          <div className="table-scroll"><table className="project-table expanded"><thead><tr><th>When</th><th>Actor</th><th>Action</th><th>Record type</th><th>Summary</th></tr></thead><tbody>
-            {activity.map((e) => <tr key={e.id}><td>{new Date(e.created_at).toLocaleString()}</td><td>{e.actor || '—'}</td><td><span className={`status-badge ${e.action === 'CREATE' ? 'completed' : e.action === 'DELETE' ? 'at_risk' : 'in_progress'}`}>{e.action}</span></td><td>{e.entity_type}</td><td>{e.summary || '—'}</td></tr>)}
-          </tbody></table></div>
-        ) : <p className="api-loading">No activity recorded for this project yet.</p>
+          <div className="bsk-timeline">
+            {activity.map((e) => (
+              <TimelineItem
+                badgeLabel={e.action}
+                badgeTone={e.action === 'CREATE' || e.action === 'APPROVE' ? 'success' : e.action === 'DELETE' ? 'danger' : 'info'}
+                description={e.summary || 'Operational record updated'}
+                icon="activity"
+                key={e.id}
+                timestamp={`${new Date(e.created_at).toLocaleString()} · ${e.actor || 'System'} · ${e.entity_type}`}
+                title={`${e.entity_type} · ${e.action}`}
+              />
+            ))}
+          </div>
+        ) : <EmptyState icon="activity" title="No project activity yet" description="Events will appear here as work, reports, and approvals are recorded." />
 
       default:
         return null

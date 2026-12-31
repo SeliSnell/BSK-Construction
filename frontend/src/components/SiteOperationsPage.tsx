@@ -2,6 +2,13 @@ import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } fr
 import { apiDelete, apiDownload, apiList, apiRequest, ApiError, unwrapList } from '../api'
 import { EmptyState } from './Feedback'
 import { DetailModal, type DetailField } from './DetailModal'
+import { Icon } from './Icon'
+import { DailyReportWizard } from './field/DailyReportWizard'
+import { WorkdayAttendanceFlow } from './field/WorkdayAttendanceFlow'
+import { MaterialUsageFlow } from './field/MaterialUsageFlow'
+import { EquipmentUsageFlow } from './field/EquipmentUsageFlow'
+import { IssueReportFlow } from './field/IssueReportFlow'
+import { ActivityProgressModal } from './field/ActivityProgressModal'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -128,6 +135,8 @@ export function SiteOperationsPage({
   const [attachmentKind, setAttachmentKind] = useState<'photo' | 'document'>('photo')
   const [reviewingId, setReviewingId] = useState('')
   const [reviewComment, setReviewComment] = useState('')
+  const [guidedFlow, setGuidedFlow] = useState<null | 'daily-report' | 'attendance' | 'material' | 'equipment' | 'issue'>(null)
+  const [progressActivity, setProgressActivity] = useState<ReportActivity | null>(null)
   const [transitioningId, setTransitioningId] = useState('')
   const [obsSaving, setObsSaving] = useState(false)
   const [consSaving, setConsSaving] = useState(false)
@@ -416,6 +425,118 @@ export function SiteOperationsPage({
     {error && <div className="api-alert" role="alert">{error}<button onClick={() => void loadReports()} type="button">Retry</button></div>}
     {notice && <div className="api-notice" role="status">{notice}</div>}
 
+    {/* ── Mobile-first Guided Field Flows ── */}
+    <div aria-label="Guided field workflows" className="bsk-field-launcher">
+      {canSubmit && (
+        <button
+          className="bsk-field-launcher-btn is-primary"
+          onClick={() => setGuidedFlow((cur) => cur === 'daily-report' ? null : 'daily-report')}
+          type="button"
+        >
+          <Icon name="site" size={17} />
+          <span>Guided daily report</span>
+        </button>
+      )}
+      {canManageWorkforce && (
+        <button
+          className="bsk-field-launcher-btn"
+          onClick={() => setGuidedFlow((cur) => cur === 'attendance' ? null : 'attendance')}
+          type="button"
+        >
+          <Icon name="workforce" size={17} />
+          <span>Crew check-in</span>
+        </button>
+      )}
+      {canManageConsumption && (
+        <button
+          className="bsk-field-launcher-btn"
+          onClick={() => setGuidedFlow((cur) => cur === 'material' ? null : 'material')}
+          type="button"
+        >
+          <Icon name="inventory" size={17} />
+          <span>Material usage</span>
+        </button>
+      )}
+      {canManageEquipment && (
+        <button
+          className="bsk-field-launcher-btn"
+          onClick={() => setGuidedFlow((cur) => cur === 'equipment' ? null : 'equipment')}
+          type="button"
+        >
+          <Icon name="clock" size={17} />
+          <span>Equipment usage</span>
+        </button>
+      )}
+      {canManageObservations && (
+        <button
+          className="bsk-field-launcher-btn"
+          onClick={() => setGuidedFlow((cur) => cur === 'issue' ? null : 'issue')}
+          type="button"
+        >
+          <Icon name="issues" size={17} />
+          <span>Report issue</span>
+        </button>
+      )}
+    </div>
+
+    {guidedFlow === 'daily-report' && (activeProjectId || filterProject) && (
+      <div style={{ marginBottom: '16px' }}>
+        <DailyReportWizard
+          onCancel={() => setGuidedFlow(null)}
+          onComplete={(msg) => { setGuidedFlow(null); setNotice(msg); void loadReports() }}
+          projectId={activeProjectId || filterProject}
+          projectName={projectName(activeProjectId || filterProject)}
+        />
+      </div>
+    )}
+
+    {guidedFlow === 'attendance' && (activeProjectId || filterProject) && (
+      <div style={{ marginBottom: '16px' }}>
+        <WorkdayAttendanceFlow
+          onCancel={() => setGuidedFlow(null)}
+          onComplete={(msg) => setNotice(msg)}
+          projectId={activeProjectId || filterProject}
+          projectName={projectName(activeProjectId || filterProject)}
+        />
+      </div>
+    )}
+
+    {guidedFlow === 'material' && (activeProjectId || filterProject) && (
+      <div style={{ marginBottom: '16px' }}>
+        <MaterialUsageFlow
+          onCancel={() => setGuidedFlow(null)}
+          onComplete={(msg) => { setGuidedFlow(null); setNotice(msg) }}
+          projectId={activeProjectId || filterProject}
+          projectName={projectName(activeProjectId || filterProject)}
+          reportId={selectedReport?.id ?? null}
+        />
+      </div>
+    )}
+
+    {guidedFlow === 'equipment' && (activeProjectId || filterProject) && (
+      <div style={{ marginBottom: '16px' }}>
+        <EquipmentUsageFlow
+          onCancel={() => setGuidedFlow(null)}
+          onComplete={(msg) => { setGuidedFlow(null); setNotice(msg) }}
+          projectId={activeProjectId || filterProject}
+          projectName={projectName(activeProjectId || filterProject)}
+          reportId={selectedReport?.id ?? null}
+        />
+      </div>
+    )}
+
+    {guidedFlow === 'issue' && (
+      <div style={{ marginBottom: '16px' }}>
+        <IssueReportFlow
+          defaultReportId={selectedReport?.id}
+          onCancel={() => setGuidedFlow(null)}
+          onComplete={(msg) => { setGuidedFlow(null); setNotice(msg); void loadReports() }}
+          projectName={projectName(activeProjectId || filterProject)}
+          reports={reports}
+        />
+      </div>
+    )}
+
     {/* ── Top-level tabs ── */}
     <div className="module-tabs" role="tablist" aria-label="Site operations sections">
       <button aria-selected={mainTab === 'reports'} className={mainTab === 'reports' ? 'active' : ''} onClick={() => setMainTab('reports')} role="tab" type="button">Reports</button>
@@ -572,6 +693,7 @@ export function SiteOperationsPage({
                 </div>
                 {canSubmit && selectedReport.status === 'draft' && <div className="row-actions">
                   <button className="text-button" onClick={() => setSelectedActivity(a)} type="button">View</button>
+                  <button className="text-button" onClick={() => setProgressActivity(a)} type="button">Progress &amp; evidence</button>
                   <button className="text-button" onClick={() => editActivity(a)} type="button">Edit</button>
                   <button className="text-button danger-text" onClick={() => void deleteActivity(a)} type="button">Delete</button>
                 </div>}
@@ -720,6 +842,26 @@ export function SiteOperationsPage({
         <button className="button-secondary danger-text" onClick={() => void deleteActivity(selectedActivity)} type="button">Delete</button>
       </> : undefined}
       onClose={() => setSelectedActivity(null)}
+    />
+    <ActivityProgressModal
+      evidence={attachments.map((att) => ({
+        id: att.id,
+        file_name: att.file_name,
+        kind: att.kind,
+        description: att.description,
+        created_at: att.created_at,
+      }))}
+      onClose={() => setProgressActivity(null)}
+      onDownloadEvidence={(item) => {
+        const match = attachments.find((a) => a.id === item.id)
+        if (match) void downloadAttachment(match)
+      }}
+      open={Boolean(progressActivity)}
+      projectName={selectedReport ? projectName(selectedReport.project) : 'Site report'}
+      reportedPercent={progressActivity?.work_completed ? 100 : 50}
+      status={selectedReport?.status ?? 'draft'}
+      title={progressActivity?.description ?? 'Activity progress'}
+      verifiedPercent={selectedReport?.status === 'approved' ? 100 : 0}
     />
   </div>
 }
