@@ -5,6 +5,7 @@ from zlib import compress, crc32
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.core.management import call_command
 from django.core.files.storage import default_storage
 from django.core.management.base import BaseCommand
 from django.db import transaction
@@ -152,6 +153,10 @@ class Command(BaseCommand):
         password = options["password"]
         today = timezone.localdate()
         user_model = get_user_model()
+
+        # Ensure system roles/permissions exist even if the database was
+        # migrated with --fake or restored without seeded access data.
+        call_command("seed_roles")
 
         organization, _ = Organization.objects.update_or_create(
             code="bsk-city",
